@@ -1,0 +1,25 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "regions": ["sin1"],
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": {
+        "type": "service",
+        "service": "web"
+      }
+    }
+  ],
+  "services": {
+    "web": {
+      "root": ".",
+      "entrypoint": "backend/app/main.py"
+    }
+  },
+  "crons": [
+    {
+      "path": "/api/cron/monitoring",
+      "schedule": "0 8 * * *"
+    }
+  ]
+}

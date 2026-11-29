@@ -1,0 +1,25 @@
+product_id,product_name,category,brand,unit_cost,list_price
+P001,Smartphone X,Electronics,Nova,19500,24000
+P002,Laptop Air,Electronics,Nova,47000,56000
+P003,Earbuds Pro,Electronics,Beat,2100,3200
+P004,Smart Watch,Electronics,Beat,6500,9000
+P005,Tablet Go,Electronics,Nova,14500,18000
+P006,Speaker Mini,Electronics,Beat,1900,2800
+P007,Denim Jeans,Apparel,Urban,900,1800
+P008,Cotton Shirt,Apparel,Urban,520,1100
+P009,Running Shoes,Apparel,Stride,1700,3200
+P010,Winter Jacket,Apparel,Stride,2300,4200
+P011,Kurta Set,Apparel,Urban,1000,2100
+P012,Sports Tee,Apparel,Stride,320,700
+P013,Mixer Grinder,Home,Hearth,2500,3800
+P014,Bedsheet Set,Home,Hearth,900,1700
+P015,Air Purifier,Home,Aero,9200,12500
+P016,Cookware Set,Home,Hearth,2900,4600
+P017,LED Lamp,Home,Aero,450,900
+P018,Vacuum Cleaner,Home,Aero,6400,8900
+P019,Basmati Rice 5kg,Grocery,Farm,520,650
+P020,Olive Oil 1L,Grocery,Farm,700,900
+P021,Masala Box,Grocery,Farm,300,450
+P022,Green Tea,Grocery,Leaf,250,380
+P023,Almonds 1kg,Grocery,Leaf,850,1100
+P024,Filter Coffee,Grocery,Leaf,360,520

@@ -1,0 +1,296 @@
+"""Central Business Metric Registry.
+Provides formal definitions, formulas, required columns/roles, aggregation methods,
+applicable dimensions, null handling, and metadata for enterprise business metrics.
+"""
+from typing import Dict, Any, List, Optional
+
+
+REGISTRY: Dict[str, Dict[str, Any]] = {
+    "gross_revenue": {
+        "id": "gross_revenue",
+        "name": "Gross Revenue",
+        "business_definition": "Total sales value generated before deducting customer discounts, rebates, or returns.",
+        "calculation_formula": "SUM(quantity * unit_price) or SUM(gross_sales)",
+        "required_roles": ["quantity", "unit_price"],
+        "fallback_roles": ["amount"],
+        "aggregation_method": "SUM",
+        "applicable_dimensions": ["product", "category", "region", "sales_rep", "channel", "month", "quarter", "year", "customer_segment"],
+        "filters_exclusions": "Excludes cancelled orders if configured in dataset settings.",
+        "null_handling": "COALESCE(value, 0)",
+        "unit": "currency",
+        "is_derived": True,
+        "can_be_negative": False,
+        "synonyms": ["gross revenue", "gross sales", "total gross revenue", "total gross sales", "revenue before discount"]
+    },
+    "net_revenue": {
+        "id": "net_revenue",
+        "name": "Net Revenue",
+        "business_definition": "Actual revenue realized after subtracting customer discounts and allowances from gross revenue.",
+        "calculation_formula": "SUM((quantity * unit_price) - COALESCE(discount, 0)) or SUM(net_sales)",
+        "required_roles": ["quantity", "unit_price", "discount"],
+        "fallback_roles": ["revenue", "amount"],
+        "aggregation_method": "SUM",
+        "applicable_dimensions": ["product", "category", "region", "sales_rep", "channel", "month", "quarter", "year", "customer_segment"],
+        "filters_exclusions": "Excludes cancelled orders if configured in dataset settings.",
+        "null_handling": "COALESCE(discount, 0)",
+        "unit": "currency",
+        "is_derived": True,
+        "can_be_negative": False,
+        "synonyms": ["net revenue", "net sales", "actual revenue", "revenue after discount", "sales after discount"]
+    },
+    "total_cost": {
+        "id": "cogs",
+        "name": "Total Cost of Goods Sold (COGS)",
+        "business_definition": "Direct costs attributable to the production or acquisition of goods sold.",
+        "calculation_formula": "SUM(quantity * unit_cost)",
+        "required_roles": ["quantity", "unit_cost"],
+        "fallback_roles": ["unit_cost", "total_cost"],
+        "aggregation_method": "SUM",
+        "applicable_dimensions": ["product", "category", "region", "month", "quarter", "year"],
+        "filters_exclusions": "Excludes cancelled orders if configured in dataset settings.",
+        "null_handling": "COALESCE(unit_cost, 0)",
+        "unit": "currency",
+        "is_derived": True,
+        "can_be_negative": False,
+        "synonyms": ["cogs", "cost of goods", "cost of goods sold", "total cost", "cost"]
+    },
+    "gross_profit": {
+        "id": "gross_profit",
+        "name": "Gross Profit",
+        "business_definition": "Financial profit earned after subtracting the direct cost of goods sold from net revenue.",
+        "calculation_formula": "SUM(net_revenue - cogs)",
+        "required_roles": ["quantity", "unit_price", "unit_cost"],
+        "fallback_roles": ["profit"],
+        "aggregation_method": "SUM",
+        "applicable_dimensions": ["product", "category", "region", "sales_rep", "channel", "month", "quarter", "year"],
+        "filters_exclusions": "Excludes cancelled orders if configured in dataset settings.",
+        "null_handling": "COALESCE(value, 0)",
+        "unit": "currency",
+        "is_derived": True,
+        "can_be_negative": True,
+        "synonyms": ["gross profit", "profit", "total profit", "margin in money", "trading profit"]
+    },
+    "net_profit": {
+        "id": "net_profit",
+        "name": "Net Profit",
+        "business_definition": "Bottom-line profit after deducting both cost of goods sold and operating expenses.",
+        "calculation_formula": "gross_profit - total_expenses",
+        "required_roles": ["profit", "expense_amount"],
+        "fallback_roles": [],
+        "aggregation_method": "DERIVED",
+        "applicable_dimensions": ["month", "quarter", "year", "company"],
+        "filters_exclusions": "Calculated only when organizational expense data is linked.",
+        "null_handling": "COALESCE(expenses, 0)",
+        "unit": "currency",
+        "is_derived": True,
+        "can_be_negative": True,
+        "synonyms": ["net profit", "bottom line", "operating profit", "ebit"]
+    },
+    "gross_margin": {
+        "id": "gross_margin",
+        "name": "Gross Profit Margin",
+        "business_definition": "Gross profit expressed as a percentage of revenue.",
+        "calculation_formula": "gross_profit / revenue",
+        "required_roles": ["quantity", "unit_price", "unit_cost"],
+        "fallback_roles": [],
+        "aggregation_method": "RATIO",
+        "applicable_dimensions": ["product", "category", "region", "sales_rep", "channel", "month", "quarter", "year"],
+        "filters_exclusions": "Blank or undefined when revenue is zero.",
+        "null_handling": "NULL if denominator is 0",
+        "unit": "percent",
+        "is_derived": True,
+        "can_be_negative": True,
+        "synonyms": ["gross margin", "profit margin", "margin", "gross profit margin", "margin percentage"]
+    },
+    "units_sold": {
+        "id": "units_sold",
+        "name": "Units Sold",
+        "business_definition": "Total physical count or volume of items sold.",
+        "calculation_formula": "SUM(quantity)",
+        "required_roles": ["quantity"],
+        "fallback_roles": [],
+        "aggregation_method": "SUM",
+        "applicable_dimensions": ["product", "category", "region", "sales_rep", "channel", "month", "quarter", "year"],
+        "filters_exclusions": "Excludes cancelled orders if configured in dataset settings.",
+        "null_handling": "COALESCE(quantity, 0)",
+        "unit": "integer",
+        "is_derived": False,
+        "can_be_negative": False,
+        "synonyms": ["units", "units sold", "quantity sold", "volume", "sales volume", "items sold"]
+    },
+    "order_count": {
+        "id": "order_count",
+        "name": "Order Count",
+        "business_definition": "Total distinct transaction orders placed by customers.",
+        "calculation_formula": "COUNT(DISTINCT order_id) or COUNT(*)",
+        "required_roles": ["order_id"],
+        "fallback_roles": [],
+        "aggregation_method": "COUNT",
+        "applicable_dimensions": ["channel", "region", "customer_segment", "month", "quarter", "year"],
+        "filters_exclusions": "Excludes cancelled orders if configured in dataset settings.",
+        "null_handling": "Distinct count excludes NULL identifiers.",
+        "unit": "integer",
+        "is_derived": False,
+        "can_be_negative": False,
+        "synonyms": ["orders", "order count", "number of orders", "order volume", "transactions", "transaction count"]
+    },
+    "avg_order_value": {
+        "id": "avg_order_value",
+        "name": "Average Order Value (AOV)",
+        "business_definition": "Average revenue generated per individual customer order.",
+        "calculation_formula": "revenue / order_count",
+        "required_roles": ["amount", "order_id"],
+        "fallback_roles": [],
+        "aggregation_method": "RATIO",
+        "applicable_dimensions": ["channel", "region", "customer_segment", "month", "quarter", "year"],
+        "filters_exclusions": "Excludes cancelled orders.",
+        "null_handling": "NULL if order_count is 0",
+        "unit": "currency",
+        "is_derived": True,
+        "can_be_negative": False,
+        "synonyms": ["average order value", "aov", "avg order value", "basket size", "average basket value"]
+    },
+    "return_count": {
+        "id": "return_count",
+        "name": "Return Count",
+        "business_definition": "Total number of orders, line items, or units that were returned.",
+        "calculation_formula": "COUNT(DISTINCT CASE WHEN returned IN (1, '1', 'True', 'true', 'Yes', 'yes', 'Returned') THEN order_id END)",
+        "required_roles": ["returns"],
+        "fallback_roles": [],
+        "aggregation_method": "SUM",
+        "applicable_dimensions": ["product", "category", "region", "sales_rep", "channel", "month", "quarter", "year"],
+        "filters_exclusions": "Applies to returned records without silently deleting them from datasets.",
+        "null_handling": "Treated as not returned when NULL.",
+        "unit": "integer",
+        "is_derived": True,
+        "can_be_negative": False,
+        "synonyms": ["return count", "returned orders", "number of returns", "returns", "total returns", "returned count"]
+    },
+    "return_rate": {
+        "id": "return_rate",
+        "name": "Return Rate",
+        "business_definition": "Proportion of orders or items returned relative to total orders placed.",
+        "calculation_formula": "return_count / order_count",
+        "required_roles": ["returns"],
+        "fallback_roles": [],
+        "aggregation_method": "RATIO",
+        "applicable_dimensions": ["product", "category", "region", "sales_rep", "channel", "month", "quarter", "year"],
+        "filters_exclusions": "Does not exclude returned records from denominator.",
+        "null_handling": "NULL if order_count is 0",
+        "unit": "percent",
+        "is_derived": True,
+        "can_be_negative": False,
+        "synonyms": ["return rate", "returns rate", "rate of returns", "return percentage", "return ratio", "pct returned"]
+    },
+    "on_hand_units": {
+        "id": "on_hand_units",
+        "name": "Inventory on Hand",
+        "business_definition": "Current total physical inventory units available in stock.",
+        "calculation_formula": "SUM(on_hand)",
+        "required_roles": ["on_hand"],
+        "fallback_roles": [],
+        "aggregation_method": "SUM",
+        "applicable_dimensions": ["product", "category", "location"],
+        "filters_exclusions": "None",
+        "null_handling": "COALESCE(on_hand, 0)",
+        "unit": "integer",
+        "is_derived": False,
+        "can_be_negative": False,
+        "synonyms": ["inventory on hand", "on hand", "stock on hand", "current stock", "units on hand", "inventory"]
+    },
+    "reorder_point_units": {
+        "id": "reorder_point_units",
+        "name": "Reorder Level",
+        "business_definition": "Threshold inventory level that triggers replenishment order.",
+        "calculation_formula": "SUM(reorder_point)",
+        "required_roles": ["reorder_point"],
+        "fallback_roles": [],
+        "aggregation_method": "SUM",
+        "applicable_dimensions": ["product", "category", "location"],
+        "filters_exclusions": "None",
+        "null_handling": "COALESCE(reorder_point, 0)",
+        "unit": "integer",
+        "is_derived": False,
+        "can_be_negative": False,
+        "synonyms": ["reorder point", "reorder level", "minimum stock", "safety stock", "replenishment threshold"]
+    },
+    "lines_at_or_below_reorder": {
+        "id": "lines_at_or_below_reorder",
+        "name": "Lines Below Reorder Level",
+        "business_definition": "Number of product lines where inventory on hand has dropped to or below the reorder point.",
+        "calculation_formula": "SUM(CASE WHEN on_hand <= reorder_point THEN 1 ELSE 0 END)",
+        "required_roles": ["on_hand", "reorder_point"],
+        "fallback_roles": [],
+        "aggregation_method": "SUM",
+        "applicable_dimensions": ["product", "category", "location"],
+        "filters_exclusions": "None",
+        "null_handling": "Zero if on_hand is NULL or reorder_point is NULL.",
+        "unit": "integer",
+        "is_derived": True,
+        "can_be_negative": False,
+        "synonyms": ["below reorder", "inventory below reorder", "products at reorder", "reorder risk", "stockout risk"]
+    },
+    "inventory_shortage": {
+        "id": "inventory_shortage",
+        "name": "Inventory Shortage Units",
+        "business_definition": "Deficit quantity required to restore inventory up to the reorder point.",
+        "calculation_formula": "SUM(CASE WHEN on_hand < reorder_point THEN (reorder_point - on_hand) ELSE 0 END)",
+        "required_roles": ["on_hand", "reorder_point"],
+        "fallback_roles": [],
+        "aggregation_method": "SUM",
+        "applicable_dimensions": ["product", "category", "location"],
+        "filters_exclusions": "None",
+        "null_handling": "Zero when on_hand >= reorder_point.",
+        "unit": "integer",
+        "is_derived": True,
+        "can_be_negative": False,
+        "synonyms": ["inventory shortage", "stock shortage", "shortage units", "reorder deficit", "shortage"]
+    },
+    "discount_rate": {
+        "id": "discount_rate",
+        "name": "Discount Percentage",
+        "business_definition": "Total discount value given to customers expressed as a share of gross revenue.",
+        "calculation_formula": "discount_total / gross_revenue",
+        "required_roles": ["discount"],
+        "fallback_roles": [],
+        "aggregation_method": "RATIO",
+        "applicable_dimensions": ["product", "category", "region", "sales_rep", "channel", "month", "quarter", "year"],
+        "filters_exclusions": "None",
+        "null_handling": "NULL if gross_revenue is 0",
+        "unit": "percent",
+        "is_derived": True,
+        "can_be_negative": False,
+        "synonyms": ["discount percentage", "discount rate", "discount pct", "average discount", "markdown rate"]
+    },
+    "avg_rating": {
+        "id": "avg_rating",
+        "name": "Customer Satisfaction / Rating",
+        "business_definition": "Average customer review rating or satisfaction score.",
+        "calculation_formula": "SUM(rating) / COUNT(rating)",
+        "required_roles": ["rating"],
+        "fallback_roles": [],
+        "aggregation_method": "AVG",
+        "applicable_dimensions": ["product", "category", "channel", "region", "month", "quarter", "year"],
+        "filters_exclusions": "Excludes NULL ratings.",
+        "null_handling": "Excluded from average.",
+        "unit": "float",
+        "is_derived": True,
+        "can_be_negative": False,
+        "synonyms": ["customer satisfaction", "csat", "average rating", "rating", "satisfaction", "nps", "score", "ratings"]
+    }
+}
+
+
+def get_metric_definition(metric_id: str) -> Optional[Dict[str, Any]]:
+    return REGISTRY.get(metric_id)
+
+
+def list_registry_metrics() -> List[Dict[str, Any]]:
+    return list(REGISTRY.values())
+
+
+def explain_ambiguity(metric_a: str, metric_b: str) -> str:
+    ma, mb = REGISTRY.get(metric_a), REGISTRY.get(metric_b)
+    if not ma or not mb:
+        return f"Ambiguity between {metric_a} and {metric_b}."
+    return f"{ma['name']}: {ma['business_definition']} (Formula: {ma['calculation_formula']}). {mb['name']}: {mb['business_definition']} (Formula: {mb['calculation_formula']})."

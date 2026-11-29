@@ -1,0 +1,972 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NEXORA — Enterprise Intelligence</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='8' fill='%230B0B0C' stroke='%23D4A853' stroke-width='2'/%3E%3Cpath d='M9 26V10h3.6l7.8 10.6V10H24v16h-3.6l-7.8-10.6V26H9z' fill='%23D4A853'/%3E%3Crect x='25.5' y='10' width='2.5' height='16' rx='1' fill='%23E8C77B'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/styles.css?v=nexora-1">
+</head>
+<body>
+<div id="root"></div>
+<script>
+const $ = s => document.querySelector(s);
+const setHtml = (s, h) => { const el = $(s); if (el) el.innerHTML = h; };
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const S = {token: localStorage.getItem('eia_token'), me: null, orgs: [], orgsLoaded: false, view: 'dashboard', catalog: null, review: null, conv: null, openInv: null, busy: false, dashboardPeriod: '30D', bootSeq: 0, _cache: new Map(), _inflight: new Map(), _viewAbort: null};
+const ROLES = ['date','order_id','customer_id','employee_id','product','category','region','channel','status','department','campaign','quantity','unit_price','unit_cost','discount','amount','spend','attributed_revenue','expense_amount','on_hand','reorder_point','lead_days','salary','rating','duration','defects','delay','progress','measure','dimension','id','text','feedback_text','start_date','end_date','due_date','hire_date','other_date','ignore'];
+const CATS = ['sales','finance','inventory','marketing','hr','feedback','operations','projects','generic','reference'];
+const can = p => S.me && S.me.permissions.includes(p);
+
+const NEXORA_LOGO = `<svg width="34" height="34" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+  <rect x="1" y="1" width="34" height="34" rx="8" fill="#0B0B0C" stroke="#D4A853" stroke-width="1.6"/>
+  <path d="M9 25V11h3.2l7.2 9.6V11h3.2v14h-3.2l-7.2-9.6V25H9z" fill="#D4A853"/>
+  <rect x="24.5" y="11" width="2.5" height="14" rx="1" fill="#E8C77B"/>
+</svg>`;
+
+const svgIcon = (path, size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+const ICONS = {
+  dashboard: svgIcon('<rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/>'),
+  analyst: svgIcon('<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>'),
+  investigations: svgIcon('<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>'),
+  market: svgIcon('<circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M12 3a14.5 14.5 0 0 1 0 18M12 3a14.5 14.5 0 0 0 0 18"/>'),
+  monitoring: svgIcon('<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>'),
+  decisions: svgIcon('<path d="M12 3v18M5 8h14M5 8l-2 6h4l-2-6zM19 8l-2 6h4l-2-6z"/>'),
+  data: svgIcon('<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/><path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3"/>'),
+  governance: svgIcon('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>'),
+  search: svgIcon('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>', 16),
+  bell: svgIcon('<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>', 17),
+  menu: svgIcon('<line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/>', 18),
+  signout: svgIcon('<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>', 16),
+  send: svgIcon('<line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>', 15),
+  report: svgIcon('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>', 18),
+  kpi: [
+    svgIcon('<line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>', 16),
+    svgIcon('<polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/>', 16),
+    svgIcon('<rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/>', 16),
+    svgIcon('<path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/>', 16),
+    svgIcon('<circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/>', 16),
+    svgIcon('<path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/>', 16)
+  ]
+};
+
+const CACHEABLE_GET_PREFIXES = ['/dashboard', '/catalog', '/monitoring/rules', '/recommendations', '/investigations', '/data-sources', '/alerts', '/competitors'];
+async function api(path, opts = {}) {
+  const method = opts.method || (opts.body !== undefined || opts.form ? 'POST' : 'GET');
+  const isCacheableGet = method === 'GET' && !opts.blob && !opts.noCache && CACHEABLE_GET_PREFIXES.some(p => path.startsWith(p));
+  if (isCacheableGet) {
+    const hit = S._cache.get(path);
+    if (hit && (Date.now() - hit.ts) < 20000) return hit.data;
+    if (!opts.signal && S._inflight.has(path)) return S._inflight.get(path);
+  } else if (method !== 'GET') {
+    S._cache.clear();
+  }
+  const o = {method, headers: {}};
+  if (opts.signal) o.signal = opts.signal;
+  if (S.token) o.headers.Authorization = 'Bearer ' + S.token;
+  if (opts.form) o.body = opts.form;
+  else if (opts.body !== undefined) { o.headers['Content-Type'] = 'application/json'; o.body = JSON.stringify(opts.body); }
+  const run = (async () => {
+    const r = await fetch(path, o);
+    if (r.status === 401 && S.token) { logout(); throw new Error('Please sign in again.'); }
+    if (opts.blob && r.ok) return r.blob();
+    const rawText = await r.text();
+    let data = null; try { data = rawText ? JSON.parse(rawText) : null; } catch (e) {}
+    if (!r.ok) {
+      const detail = data && (typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail));
+      const fallback = r.status >= 500
+        ? `Server error (HTTP ${r.status}). Please retry in a moment.`
+        : (r.statusText || `Request failed (HTTP ${r.status}).`);
+      throw new Error(detail || (rawText && rawText.length < 240 ? rawText : '') || fallback);
+    }
+    if (isCacheableGet) S._cache.set(path, {ts: Date.now(), data});
+    return data;
+  })();
+  if (isCacheableGet && !opts.signal) {
+    S._inflight.set(path, run);
+    run.finally(() => S._inflight.delete(path));
+  }
+  return run;
+}
+function logout() {
+  localStorage.removeItem('eia_token');
+  S.bootSeq++;
+  if (S._viewAbort) { try { S._viewAbort.abort(); } catch (_) {} S._viewAbort = null; }
+  S._cache.clear(); S._inflight.clear(); S.orgsLoaded = false;
+  S.token = null; S.me = null; S.orgs = []; S.catalog = null; S.review = null; S.conv = null; S.openInv = null; S.busy = false; S.dashboardPeriod = '30D'; S.view = 'dashboard';
+  render();
+}
+function relTime(iso) {
+  if (!iso) return '';
+  const diff = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
+  if (diff < 60) return `${diff}s ago`;
+  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+  return `${Math.floor(diff / 86400)}d ago`;
+}
+function kpiSpark(vals, direction = 'flat') {
+  if (!Array.isArray(vals) || vals.length < 2) return '';
+  const lo = Math.min(...vals), hi = Math.max(...vals), span = (hi - lo) || 1;
+  const pts = vals.map((v, i) => `${(2 + (64 * i / (vals.length - 1))).toFixed(1)},${(28 - 24 * ((v - lo) / span)).toFixed(1)}`).join(' ');
+  const stroke = direction === 'down' ? '#EF4444' : direction === 'up' ? '#D4A853' : '#8A8D93';
+  return `<svg class="kpi-spark" viewBox="0 0 68 32" aria-hidden="true"><polyline fill="none" stroke="${stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" points="${pts}"/></svg>`;
+}
+const fmtNum = v => v == null ? 'n/a' : Number(v).toLocaleString('en-IN', {maximumFractionDigits: 2});
+const spin = t => `<div class="loading"><span class="spinner"></span><span>${esc(t || 'Loading...')}</span></div>`;
+const errBox = e => `<div class="err" role="alert">${esc(e.message || e)}</div>`;
+const chip = (t, k = '') => `<span class="chip ${k}">${esc(t)}</span>`;
+const sevChip = s => chip(s, s === 'high' ? 'bad' : s === 'medium' ? 'warn' : 'info');
+const when = s => s ? new Date(s).toLocaleString() : 'never';
+
+/* ------------------------------------------------------------ auth */
+function authView() {
+  document.title = 'NEXORA — Sign In';
+  $('#root').innerHTML = `<div class="auth-wrap"><div class="auth"><div class="card">
+    <div class="auth-brand">${NEXORA_LOGO}<div><div class="brand-name">NEXORA</div><div class="brand-sub">Next-generation intelligence for organizations</div></div></div>
+    <p class="sub" style="margin-bottom:16px">Sign in or create a private workspace for governed analytics and decisions.</p>
+    <div class="tabs"><button class="btn pri" id="t1" type="button">Sign in</button><button class="btn" id="t2" type="button">Create workspace</button></div>
+    <form id="authform"></form>
+  </div>
+  <p class="small" style="text-align:center;margin-top:12px">NEXORA · Smarter Decisions. Stronger Business.</p></div></div>`;
+  const form = reg => {
+    $('#t1').className = 'btn' + (reg ? '' : ' pri'); $('#t2').className = 'btn' + (reg ? ' pri' : '');
+    $('#authform').innerHTML = `<label for="em">Email</label><input id="em" type="email" style="width:100%" autocomplete="username" required placeholder="you@company.com">
+    ${reg ? '<label for="nm">Your name</label><input id="nm" style="width:100%" required placeholder="Full name"><label for="co">Company name</label><input id="co" style="width:100%" required placeholder="Organization name">' : ''}
+    <label for="pw">Password ${reg ? '(at least 8 characters)' : ''}</label><input id="pw" type="password" style="width:100%" autocomplete="${reg ? 'new-password' : 'current-password'}" required>
+    <div style="margin-top:16px"><button class="btn pri" id="go" type="submit" style="width:100%">${reg ? 'Create workspace' : 'Sign in'}</button></div><div id="aerr"></div>`;
+    $('#authform').onsubmit = async ev => {
+      ev.preventDefault();
+      const btn = $('#go'); btn.disabled = true;
+      try {
+        const body = {email: $('#em').value, password: $('#pw').value};
+        if (reg) { body.name = $('#nm').value; body.company_name = $('#co').value; }
+        const r = await api(reg ? '/auth/register' : '/auth/login', {body});
+        S.token = r.token; localStorage.setItem('eia_token', r.token); S.orgs = r.organizations; S.view = 'dashboard'; await boot();
+      } catch (e) { $('#aerr').innerHTML = errBox(e); btn.disabled = false; }
+    };
+  };
+  $('#t1').onclick = () => form(false); $('#t2').onclick = () => form(true); form(false);
+}
+
+async function boot() {
+  const seq = ++S.bootSeq;
+  try {
+    const me = await api('/auth/me');
+    if (seq !== S.bootSeq) return;
+    const cat = await api('/catalog');
+    if (seq !== S.bootSeq) return;
+    S.me = me;
+    S.catalog = cat;
+  } catch (e) {
+    if (seq === S.bootSeq) authView();
+    return;
+  }
+  render();
+}
+
+/* ------------------------------------------------------------ shell */
+const NAV = [
+  ['dashboard','Dashboard', ICONS.dashboard],
+  ['analyst','AI Analyst', ICONS.analyst],
+  ['investigations','Investigations', ICONS.investigations],
+  ['market','Market Intelligence', ICONS.market],
+  ['monitoring','Monitoring', ICONS.monitoring],
+  ['decisions','Decision Center', ICONS.decisions],
+  ['data','Data Uploads', ICONS.data],
+  ['governance','Governance', ICONS.governance]
+];
+
+function closeDrawer() {
+  const sb = $('#sidebar'), bg = $('#drawer-bg'), mb = $('#menu-toggle');
+  if (sb) sb.classList.remove('open');
+  if (bg) bg.classList.remove('open');
+  if (mb) mb.setAttribute('aria-expanded', 'false');
+}
+
+function render() {
+  if (!S.token || !S.me || !S.me.user) return authView();
+  const o = S.me.organization;
+  const rawDisplay = (S.me.user.name || '').trim() || (S.me.user.email ? S.me.user.email.split('@')[0] : 'Account');
+  const displayName = esc(rawDisplay);
+  const activeNav = NAV.find(n => n[0] === S.view);
+  document.title = `NEXORA — ${activeNav ? activeNav[1] : 'Dashboard'}`;
+
+  $('#root').innerHTML = `<div class="app">
+    <div class="drawer-backdrop" id="drawer-bg"></div>
+    <aside class="sidebar" id="sidebar" aria-label="Primary navigation">
+      <div class="brand-wrap">${NEXORA_LOGO}<div class="brand-text"><span class="brand-name">NEXORA</span><span class="brand-sub">Next-gen org intelligence</span></div></div>
+      <nav class="side-nav">${NAV.map(([k,l,icon]) => `<a href="#" data-v="${k}" class="${S.view === k ? 'on' : ''}" aria-current="${S.view === k ? 'page' : 'false'}"><span class="nav-svg">${icon}</span><span>${l}</span></a>`).join('')}</nav>
+      <div class="side-foot">
+        <div class="ws-pill" title="${esc(o.name)}">
+          <div class="ws-pill-name">${esc(o.name)}</div>
+          <div class="ws-pill-status"><span class="ws-dot ${o.has_data ? 'active' : ''}"></span><span>${o.has_data ? 'Active dataset ready' : 'No active dataset'}</span></div>
+        </div>
+        <button class="side-signout" id="lo" type="button">${ICONS.signout}<span>Sign out</span></button>
+        <div class="build-ver" data-build="2026.11.28-final">NEXORA · v2026.11.28-final</div>
+      </div>
+    </aside>
+    <div class="main">
+      <header class="top">
+        <button class="menu-btn" id="menu-toggle" type="button" aria-label="Open navigation menu" aria-expanded="false" aria-controls="sidebar">${ICONS.menu}</button>
+        <form class="top-search" id="global-search" role="search">${ICONS.search}<input id="globalq" placeholder="Ask NEXORA anything... (e.g. net revenue by region)" aria-label="Global analytics search"></form>
+        <div class="top-tools">
+          <select id="orgsel" class="org-sel" aria-label="Switch workspace"></select>
+          <button class="icon-btn" id="top-mail" type="button" title="Alerts and Monitoring" aria-label="Alerts and Monitoring">${ICONS.bell}</button>
+          <button class="user-pill" id="top-profile" type="button" title="Governance and profile settings">
+            <span class="top-avatar" id="top-avatar">${displayName.charAt(0).toUpperCase()}</span>
+            <span class="top-user" id="top-user">${displayName}</span>
+          </button>
+        </div>
+      </header>
+      <main class="page" id="page"></main>
+    </div>
+  </div>`;
+
+  document.querySelectorAll('nav.side-nav a').forEach(a => a.onclick = e => { e.preventDefault(); closeDrawer(); S.view = a.dataset.v; render(); });
+  $('#lo').onclick = e => { e.preventDefault(); logout(); };
+  $('#menu-toggle').onclick = () => {
+    const sb = $('#sidebar'), bg = $('#drawer-bg'), mb = $('#menu-toggle');
+    const isOpen = sb.classList.toggle('open');
+    bg.classList.toggle('open', isOpen);
+    mb.setAttribute('aria-expanded', String(isOpen));
+  };
+  $('#drawer-bg').onclick = closeDrawer;
+  $('#global-search').onsubmit = e => { e.preventDefault(); const q = $('#globalq').value.trim(); if (q) analystAsk(q); };
+  $('#top-mail').onclick = () => { S.view = 'monitoring'; render(); };
+  $('#top-profile').onclick = () => { S.view = 'governance'; render(); };
+  if (S._viewAbort) { try { S._viewAbort.abort(); } catch (_) {} }
+  S._viewAbort = new AbortController();
+  const fillOrgs = orgs => {
+    const sel = $('#orgsel');
+    if (sel) sel.innerHTML = (orgs || []).map(x => `<option value="${x.id}" ${x.id === o.id ? 'selected' : ''}>${esc(x.name)} (${esc(x.role)})</option>`).join('');
+  };
+  if (S.orgsLoaded && S.orgs && S.orgs.length) {
+    fillOrgs(S.orgs);
+  } else {
+    api('/auth/switch-org', {body: {org_id: o.id}}).then(r => {
+      S.orgs = r.organizations || [];
+      S.orgsLoaded = true;
+      fillOrgs(S.orgs);
+    }).catch(() => {});
+  }
+  $('#orgsel').onchange = async e => { const r = await api('/auth/switch-org', {body: {org_id: +e.target.value}}); S.token = r.token; localStorage.setItem('eia_token', r.token); S.orgs = r.organizations || []; S.orgsLoaded = true; S.review = null; S.conv = null; S._cache.clear(); await boot(); };
+  VIEWS[S.view]();
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeDrawer(); const m = $('.modal-backdrop'); if (m) m.remove(); } });
+
+const page = html => { $('#page').innerHTML = html; };
+const head = (t, s, rightHtml = '') => `<div class="page-head"><div><h1 class="page-title">${esc(t)}</h1>${s ? `<p class="sub">${esc(s)}</p>` : ''}</div>${rightHtml ? `<div>${rightHtml}</div>` : ''}</div>`;
+const needData = () => (S.me.organization.has_data ? '' : `<div class="card empty">No dataset is active yet. <a href="#" onclick="S.view='data';render();return false">Upload and approve a dataset</a> to unlock analytics.</div>`);
+
+/* ------------------------------------------------------------ charts */
+function chart(c) {
+  const body = c.chart === 'line' ? line(c) : bars(c);
+  return `<div><div class="small" style="margin-bottom:6px"><b>${esc(c.title)}</b></div>${body}</div>`;
+}
+function bars(c) {
+  const s = c.series[0], n = s.values.length, W = 520, rh = 28, lab = 128, H = n * rh + 10;
+  const max = Math.max(...s.values.map(v => Math.abs(v || 0)), 1e-9), neg = s.values.some(v => v < 0);
+  const zero = neg ? lab + (W - lab - 96) / 2 : lab, span = neg ? (W - lab - 96) / 2 : W - lab - 96;
+  let g = '';
+  s.values.forEach((v, i) => {
+    const y = i * rh + 4, w = Math.abs(v || 0) / max * span, x = v < 0 ? zero - w : zero;
+    g += `<text x="${lab - 8}" y="${y + 15}" text-anchor="end">${esc(String(c.labels[i]).slice(0, 18))}</text><rect x="${x}" y="${y + 3}" width="${Math.max(w, 2)}" height="15" rx="3" fill="${v < 0 ? '#EF4444' : '#D4A853'}"/><text class="v" x="${v < 0 ? x - 6 : x + w + 6}" y="${y + 15}" text-anchor="${v < 0 ? 'end' : 'start'}">${esc(s.display[i])}</text>`;
+  });
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(c.title)}">${g}</svg>`;
+}
+function line(c) {
+  const W = 520, H = 200, L = 62, R = 14, T = 12, B = 28, n = c.labels.length;
+  const all = c.series.flatMap(s => s.values).filter(v => v != null); if (!all.length) return '';
+  let lo = Math.min(...all), hi = Math.max(...all); const pad = (hi - lo) * .12 || Math.abs(hi) * .1 || 1; lo -= pad; hi += pad;
+  const X = i => L + (W - L - R) * (n === 1 ? .5 : i / (n - 1)), Y = v => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
+  const f = v => { const a = Math.abs(v); return a >= 1e7 ? (v / 1e7).toFixed(1) + ' Cr' : a >= 1e5 ? (v / 1e5).toFixed(1) + ' L' : a < 1.5 && a > 0 ? (v * 100).toFixed(0) + '%' : Math.round(v).toLocaleString('en-IN'); };
+  let g = '';
+  for (let k = 0; k <= 3; k++) { const v = lo + (hi - lo) * k / 3, y = Y(v); g += `<line x1="${L}" x2="${W - R}" y1="${y}" y2="${y}" stroke="#2A2A2D" stroke-dasharray="3 3"/><text x="${L - 8}" y="${y + 4}" text-anchor="end">${f(v)}</text>`; }
+  const st = Math.ceil(n / 6); c.labels.forEach((l, i) => { if (i % st === 0 || i === n - 1) g += `<text x="${X(i)}" y="${H - 8}" text-anchor="middle">${esc(String(l).slice(-7))}</text>`; });
+  const hist = c.series.find(s => s.name === 'history'), fc = c.series.find(s => s.name === 'forecast'), lw = c.series.find(s => s.name === 'low'), hg = c.series.find(s => s.name === 'high');
+  const lastH = hist ? hist.values.map(v => v != null).lastIndexOf(true) : -1;
+  if (fc && lw && hg) { const idx = fc.values.map((v, i) => v != null ? i : -1).filter(i => i >= 0); g += `<polygon points="${idx.map(i => X(i) + ',' + Y(hg.values[i])).join(' ')} ${idx.slice().reverse().map(i => X(i) + ',' + Y(lw.values[i])).join(' ')}" fill="#D4A853" opacity=".16"/>`; }
+  c.series.forEach(s => {
+    if (s.name === 'low' || s.name === 'high') return;
+    let pts = s.values.map((v, i) => v != null ? [i, v] : null).filter(Boolean);
+    if (s.name === 'forecast' && lastH >= 0) pts = [[lastH, hist.values[lastH]], ...pts];
+    if (!pts.length) return;
+    g += `<polyline fill="none" stroke="${s.name === 'forecast' ? '#E8C77B' : '#D4A853'}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" ${s.name === 'forecast' ? 'stroke-dasharray="6 4"' : ''} points="${pts.map(p => X(p[0]) + ',' + Y(p[1])).join(' ')}"/>`;
+    if (pts.length < 16) pts.forEach(p => g += `<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="3" fill="#E8C77B" stroke="#0B0B0C" stroke-width="1"/>`);
+  });
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(c.title)}">${g}</svg>`;
+}
+const table = t => `<div class="scroll" style="margin-top:10px"><div class="small" style="margin-bottom:4px"><b>${esc(t.title)}</b></div><table><thead><tr>${t.columns.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${t.rows.slice(0, 50).map(r => `<tr>${r.map((c, i) => `<td class="${i > 0 && /^[-+\u20b9$\d]/.test(c) ? 'n' : ''}">${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+
+/* ------------------------------------------------------------ answers */
+function answerCard(r, q) {
+  let h = `<div class="card answer">`;
+  const lines = r.lines || [r.text || ''], list = [];
+  let body = '';
+  const flush = () => { if (list.length) { body += '<ul>' + list.map(x => `<li>${esc(x)}</li>`).join('') + '</ul>'; list.length = 0; } };
+  lines.forEach(l => { if (l.startsWith('- ')) list.push(l.slice(2)); else { flush(); body += `<p class="${l.startsWith('Caution') ? 'down' : ''}">${esc(l)}</p>`; } });
+  flush();
+  const tone = r.status === 'refused' ? 'err' : (r.status === 'needs_clarification' || r.status === 'needs_setup' || r.status === 'no_data') ? 'warnmsg' : '';
+  h += tone ? `<div class="${tone}">${body}</div>` : body;
+  if (r.notes && r.notes.length) h += `<p class="small">${esc(r.notes.join(' '))}</p>`;
+  if (r.choices && r.choices.length) h += `<div class="row" style="margin-top:8px">` + r.choices.map(c => `<button class="btn pri" data-term="${esc(c.term)}" data-metric="${esc(c.metric)}" data-q="${esc(q)}">${esc(c.label)}</button>`).join('') + `</div>`;
+  if (r.charts && r.charts.length) h += `<div class="charts">${r.charts.map(chart).join('')}</div>`;
+  (r.tables || []).forEach(t => h += table(t));
+  if (r.checks && r.checks.length) {
+    const seg = r.checks.map(c => `<i class="${({passed: 'p', warning: 'w', failed: 'f'})[c.status] || ''}" title="${esc(c.name)}: ${c.status}"></i>`).join('');
+    h += `<div class="proof"><div class="seg">${seg}</div><span>${r.checks.filter(c => c.status === 'passed').length} of ${r.checks.length} checks passed</span>${r.confidence && r.confidence.score != null ? chip('Confidence ' + Math.round(r.confidence.score * 100) + '%', 'acc') : ''}<span class="sp"></span><span class="small">Snapshot ${esc(r.snapshot_id || '')}</span>${r.queries && r.queries.length ? `<button class="btn sm" data-replay="${esc(r.answer_id)}">Replay and verify</button><button class="btn sm" data-export="${esc(r.answer_id)}">Export CSV</button>` : ''}</div>`;
+  }
+  if (r.external) h += externalBlock(r.external);
+  if (r.recommendations && r.recommendations.length) h += `<details open><summary>Suggested actions</summary>${r.recommendations.map(x => `<div class="item"><b>${esc(x.title)}</b><div class="small" style="margin:4px 0">${esc(x.why)}</div><div class="row"><span class="small">${esc(x.impact)} · Risk: ${esc(x.risk)}</span><span class="sp"></span>${can('decisions:propose') ? `<button class="btn sm pri" data-saverec='${esc(JSON.stringify({title: x.title, rationale: x.why, benefit: x.impact, risk: x.risk}))}'>Save to Decision Center</button>` : ''}</div></div>`).join('')}</details>`;
+  if (r.findings && r.findings.length) h += `<details><summary>Red Team challenges (${r.findings.length})</summary>${r.findings.map(f => `<div class="row top-align" style="margin:6px 0">${chip(f.severity, f.severity === 'major' ? 'bad' : 'warn')}<span class="sp">${esc(f.text)}</span></div>`).join('')}</details>`;
+  if (r.checks && r.checks.length) h += `<details><summary>Verification checks and confidence</summary>${r.checks.map(c => `<div class="row top-align" style="margin:5px 0"><span class="dot ${c.status === 'passed' ? 'ok' : c.status === 'failed' ? 'failed' : 'skipped'}"></span><span class="sp"><b>${esc(c.name)}</b> <span class="small">${esc(c.detail)}</span></span></div>`).join('')}${r.confidence && r.confidence.reasons ? `<p class="small">${esc(r.confidence.reasons.join('; '))}</p>` : ''}</details>`;
+  if (r.queries && r.queries.length) h += `<details><summary>SQL evidence (${r.queries.length})</summary>${r.queries.map(q => `<div style="margin:8px 0"><b>${esc(q.id)}</b> ${esc(q.label)} ${chip(q.purpose)} ${chip(q.sql_hash)}<pre>${esc(q.sql)}</pre></div>`).join('')}</details>`;
+  if (r.trace && r.trace.length) h += `<details><summary>Execution trace</summary>${r.trace.map(t => `<div class="row top-align" style="margin:5px 0"><span class="dot ${t.status === 'ok' || t.status === 'approved' ? 'ok' : t.status === 'refused' || t.status === 'error' ? 'failed' : 'skipped'}"></span><span class="sp"><b>${esc(t.agent)}</b> <span class="small">${esc(t.detail)}</span></span></div>`).join('')}</details>`;
+  if (r.followups && r.followups.length) h += `<div class="row" style="margin-top:12px"><span class="small">Ask next:</span>${r.followups.map(f => `<button class="btn sm" data-fu="${esc(f)}">${esc(f)}</button>`).join('')}</div>`;
+  return h + '</div>';
+}
+function externalBlock(e) {
+  if (e.error) return `<div class="warnmsg">${esc(e.error)}</div>`;
+  return `<details open><summary>External Market Intelligence (Verified Public Web Sources)</summary>
+  ${e.summary ? `<div class="card-elevated" style="margin:8px 0;border-left:3px solid var(--accent)"><p style="line-height:1.6;margin:0">${esc(e.summary)}</p></div>` : '<div class="warnmsg">No verified summary was produced. Raw sources and extracted facts are displayed below.</div>'}
+  ${(e.facts || []).length ? `<div class="scroll" style="margin:8px 0"><table><thead><tr><th>Extracted Metric</th><th>Value</th><th>Reporting Period</th><th>Source Date</th><th>Reference</th></tr></thead><tbody>${e.facts.map(f => `<tr><td><b>${esc(f.label)}</b></td><td class="n"><b>${esc(f.value)} ${esc(f.unit || '')}</b></td><td>${chip(f.reporting_period || f.period || 'Unspecified')}</td><td class="small">${esc(f.date || 'Date not published')}</td><td><a href="${esc(f.url)}" target="_blank" rel="noopener noreferrer">Source [${esc(f.source)}]</a></td></tr>`).join('')}</tbody></table></div>` : ''}
+  <h4>Retrieved Public Sources</h4>
+  <ol style="margin-top:4px;padding-left:20px">${(e.sources || []).map(s => `<li style="margin-bottom:6px"><a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer"><b>${esc(s.title || s.url)}</b></a> ${chip(s.date || 'Date not published')}</li>`).join('')}</ol>
+  ${(e.unknowns || []).length ? `<p class="small"><b>Not addressed in sources:</b> ${esc(e.unknowns.join('; '))}</p>` : ''}
+  ${(e.dropped || []).length ? `<p class="small" style="color:var(--warning)">${e.dropped.length} claim(s) withheld due to verification requirements.</p>` : ''}
+  <p class="small" style="border-top:1px dashed var(--border);padding-top:6px;margin-top:8px">${esc(e.note || '')}</p></details>`;
+}
+document.addEventListener('click', async e => {
+  const t = e.target.closest('button'); if (!t) return;
+  try {
+    if (t.dataset.term) return analystAsk(t.dataset.q, {[t.dataset.term]: t.dataset.metric});
+    if (t.dataset.fu) return analystAsk(t.dataset.fu);
+    if (t.dataset.replay) { t.disabled = true; t.textContent = 'Rebuilding...'; const r = await api(`/answers/${t.dataset.replay}/reproduce`, {body: {}}); t.textContent = r.all_match ? `Verified: ${r.queries.length} queries and ${r.charts.length} charts rebuilt exactly` : 'Mismatch: data changed'; t.style.color = r.all_match ? 'var(--success)' : 'var(--error)'; return; }
+    if (t.dataset.export) return download(`/answers/${t.dataset.export}/export.csv`, `answer_${t.dataset.export}.csv`);
+    if (t.dataset.saverec) { await api('/recommendations', {body: JSON.parse(t.dataset.saverec)}); t.textContent = 'Saved'; t.disabled = true; }
+  } catch (x) { alert(x.message); }
+});
+async function download(path, name) { const b = await api(path, {blob: true}); const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; a.click(); URL.revokeObjectURL(a.href); }
+
+/* ------------------------------------------------------------ views */
+const VIEWS = {};
+VIEWS.dashboard = async () => {
+  const userRaw = (S.me && S.me.user && ((S.me.user.name || '').trim() || (S.me.user.email || '').split('@')[0])) || '';
+  const firstName = userRaw ? userRaw.trim().split(/\s+/)[0] : '';
+  const greetingHtml = firstName ? `Welcome back, <span>${esc(firstName)}</span>` : 'Welcome back';
+  const heroHtml = `<div class="dash-hero">
+    <div class="hero-copy">
+      <div class="hero-badge">NEXORA EXECUTIVE OVERVIEW</div>
+      <h1>${greetingHtml}</h1>
+      <p>Next-generation intelligence for organizations — governed metrics, live alerts and decision support.</p>
+    </div>
+    <div class="hero-right">
+      <div class="hero-tag">Smarter Decisions.<br>Stronger Business.</div>
+    </div>
+  </div>`;
+  page(`<div class="dashboard">${heroHtml}<div class="card">${spin('Loading dashboard metrics...')}</div></div>`);
+  if (!S.me.organization.has_data) {
+    page(`<div class="dashboard">${heroHtml}${needData()}</div>`);
+    return;
+  }
+  try {
+    const seq = S.bootSeq;
+    const d = await api(`/dashboard?period=${encodeURIComponent(S.dashboardPeriod)}`, {signal: S._viewAbort ? S._viewAbort.signal : undefined});
+    if (seq !== S.bootSeq || S.view !== 'dashboard') return;
+    const kpis = (d.kpis || []).slice(0, 6);
+    const topInsights = d.top_insights || [];
+    const alertSum = d.alert_summary || {total_active: 0, critical_count: 0, warning_count: 0, recent: []};
+    const recentAct = d.recent_activity || [];
+
+    page(`<div class="dashboard">
+      ${heroHtml}
+      <div class="dash-kpis">${kpis.length ? kpis.map((k,i)=>{
+        const change=Number(k.change);
+        const direction=Number.isFinite(change)?(change>0?'up':change<0?'down':'flat'):'flat';
+        const arrow=direction==='up'?'↑':direction==='down'?'↓':'→';
+        const priorPeriod=(k.comparison||'').split(' vs ').slice(1).join(' vs ');
+        const priorText=k.prior_display&&k.prior_display!=='n/a'?(priorPeriod?`vs ${priorPeriod}: `:'Previous: ')+k.prior_display:(k.comparison||'Comparison unavailable');
+        return `<div class="dash-kpi" title="${esc(k.definition||'')}">
+          <div class="kpi-top"><div class="kpi-label-wrap"><span class="kpi-icon">${ICONS.kpi[i]||ICONS.kpi[0]}</span><div class="kpi-meta"><div class="l">${esc(k.label)}</div></div></div></div>
+          <div class="kpi-body"><div class="kpi-meta"><div class="v">${esc(k.display)}</div></div>${kpiSpark(k.sparkline, direction)}</div>
+          <div class="kpi-foot"><div class="d ${direction}">${k.change_display&&k.change_display!=='n/a'?`${arrow} ${esc(k.change_display.replace(/^[-+]/,''))}`:'No comparison'}</div><div class="comparison-detail">${esc(priorText)}</div></div>
+        </div>`;
+      }).join(''):'<div class="dash-card" style="grid-column:1/-1">No comparable headline metrics are available.</div>'}</div>
+
+      <div class="dash-main">
+        <div class="dash-card performance">
+          <div class="card-title-row">
+            <div class="card-title">${ICONS.kpi[5]}<span>Business Performance</span></div>
+            <div class="periods" role="group" aria-label="Reporting period">
+              <button class="period ${S.dashboardPeriod === '7D' ? 'on' : ''}" aria-pressed="${S.dashboardPeriod === '7D'}" data-period="7D">7D</button>
+              <button class="period ${S.dashboardPeriod === '30D' ? 'on' : ''}" aria-pressed="${S.dashboardPeriod === '30D'}" data-period="30D">30D</button>
+              <button class="period ${S.dashboardPeriod === '90D' ? 'on' : ''}" aria-pressed="${S.dashboardPeriod === '90D'}" data-period="90D">90D</button>
+              <button class="period ${S.dashboardPeriod === '1Y' ? 'on' : ''}" aria-pressed="${S.dashboardPeriod === '1Y'}" data-period="1Y">1Y</button>
+            </div>
+          </div>
+          <div class="chart-wrap">${d.trend && d.trend.labels.length ? chart(d.trend) : '<div class="empty">No performance data for this period.</div>'}</div>
+        </div>
+
+        <div class="dash-card">
+          <div class="card-title-row">
+            <div class="card-title" style="color:var(--accent-soft)">${ICONS.monitoring}<span>Active Alerts Overview</span></div>
+            <a href="#" onclick="S.view='monitoring';render();return false" class="small">View All (${alertSum.total_active}) →</a>
+          </div>
+          <div class="row" style="margin-bottom:12px">
+            <div class="kpi-mini"><div class="l">Critical (High)</div><div class="v down">${alertSum.critical_count}</div></div>
+            <div class="kpi-mini"><div class="l">Warnings</div><div class="v" style="color:var(--warning)">${alertSum.warning_count}</div></div>
+          </div>
+          <div>
+            ${alertSum.recent.length ? alertSum.recent.slice(0, 3).map(a => `<div class="item sev-${esc(a.severity)}" style="padding:8px 12px"><div class="row"><b style="font-size:13px">${esc(a.title)}</b><span class="sp"></span>${chip(a.status || 'open', a.status === 'open' ? 'bad' : 'warn')}</div><div class="small" style="margin-top:3px">${esc(a.why)}</div></div>`).join('') : '<div class="empty" style="padding:14px">No active alerts. Systems operating normally.</div>'}
+          </div>
+        </div>
+      </div>
+
+      <div class="dash-card">
+        <div class="card-title-row">
+          <div class="card-title" style="color:var(--accent-soft)">${ICONS.investigations}<span>Top Business Insights</span></div>
+          <span class="small">Ranked by Business Relevance</span>
+        </div>
+        <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:12px">
+          ${topInsights.length ? topInsights.map(ins => `<div class="item" style="margin:0;border-left:3px solid ${ins.impact==='positive'?'var(--success)':ins.impact==='negative'?'var(--error)':'var(--warning)'}">
+            <div class="row"><b style="font-size:14px">${esc(ins.title)}</b><span class="sp"></span>${chip(ins.impact, ins.impact==='positive'?'ok':ins.impact==='negative'?'bad':'warn')}</div>
+            <p class="small" style="margin:6px 0 10px;color:var(--text-muted)">${esc(ins.explanation)}</p>
+            ${ins.action ? `<button class="btn sm" onclick="analystAsk('${esc(ins.action.replace(/'/g, "\\'"))}')">Investigate Insight →</button>` : ''}
+          </div>`).join('') : '<div class="empty">No unusual metric variations detected for this dataset.</div>'}
+        </div>
+      </div>
+
+      <div class="dash-bottom">
+        <div class="dash-card">
+          <div class="card-title-row"><div class="card-title">${ICONS.decisions}<span>Quick Actions</span></div></div>
+          <div class="quick-grid">
+            <button class="quick-item" id="qa-ask" type="button">${ICONS.analyst}<span>Ask a Question</span></button>
+            <button class="quick-item" id="qa-report" type="button">${ICONS.report}<span>Generate Report</span></button>
+            <button class="quick-item" id="qa-data" type="button">${ICONS.data}<span>Explore Data</span></button>
+            <button class="quick-item" id="qa-alert" type="button">${ICONS.monitoring}<span>Set Alert</span></button>
+          </div>
+        </div>
+
+        <div class="dash-card">
+          <div class="card-title-row"><div class="card-title">${ICONS.governance}<span>Recent Activity</span></div></div>
+          <div>${recentAct.length ? recentAct.slice(0, 4).map(ev => `<div class="recent-row"><span class="recent-dot" style="background:${ev.tone === 'warn' ? 'var(--warning)' : ev.tone === 'info' ? 'var(--info)' : 'var(--success)'}"></span><span>${esc(ev.text)}</span><span>${esc(relTime(ev.ts))}</span></div>`).join('') : '<div class="empty" style="padding:14px 0">No recent workspace activity yet.</div>'}</div>
+        </div>
+
+        <div class="assistant-card">
+          <div class="assistant-head"><span class="assistant-dot"></span><span class="assistant-name">NEXORA AI Assistant</span><span class="assistant-online">Online</span></div>
+          <p class="small" style="margin:0;color:var(--text-muted)">Ask a natural-language question backed by your approved semantic definitions.</p>
+          <form class="assistant-input" id="assistant-form"><input id="assistant-q" placeholder="Ask anything about your business data..." aria-label="Ask AI Assistant"><button type="submit" class="assistant-send" aria-label="Ask AI">${ICONS.send}</button></form>
+        </div>
+      </div>
+    </div>`);
+
+    document.querySelectorAll('[data-period]').forEach(b => b.onclick = async () => {
+      if (b.dataset.period === S.dashboardPeriod) return;
+      const previousPeriod = S.dashboardPeriod;
+      const buttons = [...document.querySelectorAll('[data-period]')];
+      buttons.forEach(button => { button.disabled = true; const sel = button === b; button.classList.toggle('on', sel); button.setAttribute('aria-pressed', String(sel)); });
+      const wrap = $('.performance .chart-wrap');
+      wrap.innerHTML = spin('Loading business performance...');
+      try {
+        const updated = await api(`/dashboard?period=${encodeURIComponent(b.dataset.period)}`);
+        S.dashboardPeriod = b.dataset.period;
+        const currentWrap = $('.performance .chart-wrap');
+        if (S.view === 'dashboard' && currentWrap) currentWrap.innerHTML = updated.trend && updated.trend.labels.length ? chart(updated.trend) : '<div class="empty">No performance data for this period.</div>';
+      } catch (e) {
+        S.dashboardPeriod = previousPeriod;
+        buttons.forEach(button => { const sel = button.dataset.period === previousPeriod; button.classList.toggle('on', sel); button.setAttribute('aria-pressed', String(sel)); });
+        if (S.view === 'dashboard' && $('.performance .chart-wrap')) $('.performance .chart-wrap').innerHTML = errBox(e);
+      } finally {
+        buttons.forEach(button => { button.disabled = false; });
+      }
+    });
+    if ($('#qa-ask')) $('#qa-ask').onclick = () => { S.view = 'analyst'; render(); };
+    if ($('#qa-report')) $('#qa-report').onclick = async e => { const btn = e.currentTarget; btn.disabled = true; btn.innerHTML = `${ICONS.report}<span>Generating...</span>`; try { await api('/reports', {body:{}}); S.view = 'governance'; render(); } catch (x) { alert(x.message); btn.disabled = false; btn.innerHTML = `${ICONS.report}<span>Generate Report</span>`; } };
+    if ($('#qa-data')) $('#qa-data').onclick = () => { S.view = 'data'; render(); };
+    if ($('#qa-alert')) $('#qa-alert').onclick = () => { S.view = 'monitoring'; render(); };
+    if ($('#assistant-form')) $('#assistant-form').onsubmit = e => { e.preventDefault(); const q = $('#assistant-q').value.trim(); if (q) analystAsk(q); };
+  } catch (e) { if (e && e.name === 'AbortError') return; page(head('Dashboard', '') + errBox(e)); }
+};
+
+VIEWS.analyst = async () => {
+  const ex = (S.catalog && S.catalog.examples) || [];
+  page(head('AI Analyst', 'Ask in plain language. Answers use your approved definitions and governed queries, and show their method, checks and caveats.') + needData() +
+  `<div class="layout">
+    <div class="card convs">
+      <div class="row" style="margin-bottom:10px"><b>Conversations</b><span class="sp"></span><button class="btn sm pri" id="newc" type="button">+ New</button></div>
+      <div id="convs">${spin('Loading history...')}</div>
+    </div>
+    <div style="min-width:0">
+      <div class="card">
+        <div class="small" style="margin-bottom:8px"><b>Suggested Questions</b></div>
+        <div class="row">${ex.map(e => `<button class="btn sm" data-fu="${esc(e)}">${esc(e)}</button>`).join('') || '<span class="small">Upload and activate data to see suggested questions.</span>'}</div>
+      </div>
+      <div class="thread" id="thread"><div class="card empty">Ask a question below or pick a suggestion above to inspect governed numbers, charts and SQL proof.</div></div>
+      <div class="card" style="position:sticky;bottom:12px;border-color:var(--accent-border)">
+        <div class="row"><input id="qi" style="flex:1;min-width:180px" placeholder="Ask a question, then follow up: e.g. and for the West? why?" aria-label="Ask AI Analyst" ${S.me.organization.has_data ? '' : 'disabled'}><button class="btn pri" id="qgo" type="button" ${S.me.organization.has_data ? '' : 'disabled'}>Ask</button></div>
+      </div>
+    </div>
+  </div>`);
+  const loadConvs = async () => { try { const cs = await api('/conversations'); if (!$('#convs')) return; $('#convs').innerHTML = cs.length ? cs.map(c => `<a href="#" data-c="${c.id}">${esc(c.title)}</a>`).join('') : '<div class="small">No conversations yet.</div>'; document.querySelectorAll('[data-c]').forEach(a => a.onclick = async e => { e.preventDefault(); const c = await api('/conversations/' + a.dataset.c); S.conv = c.id; if ($('#thread')) $('#thread').innerHTML = c.messages.map(m => m.role === 'user' ? `<div class="q">${esc(m.content)}</div>` : `<div class="card answer"><p>${esc(m.content).replace(/\n/g, '<br>')}</p><p class="small">Saved answer. Ask the question again to see live charts and proof.</p></div>`).join(''); }); } catch (e) { if ($('#convs')) $('#convs').innerHTML = errBox(e); } };
+  loadConvs(); S.loadConvs = loadConvs;
+  $('#newc').onclick = () => { S.conv = null; $('#thread').innerHTML = '<div class="card empty">New conversation started. Ask a question below.</div>'; };
+  $('#qgo').onclick = () => { const v = $('#qi').value.trim(); if (v) analystAsk(v); };
+  $('#qi').onkeydown = e => { if (e.key === 'Enter') $('#qgo').click(); };
+};
+async function analystAsk(q, choices) {
+  if (S.view !== 'analyst') { S.view = 'analyst'; render(); await new Promise(r => setTimeout(r, 60)); }
+  const th = $('#thread'); if (!th || S.busy) return; S.busy = true;
+  const placeholder = th.querySelector('.empty'); if (placeholder) placeholder.remove();
+  th.insertAdjacentHTML('beforeend', `<div class="q">${esc(q)}</div><div id="thk" class="card">${spin('Reading the question, checking rules, running governed queries...')}</div>`);
+  $('#qi') && ($('#qi').value = '');
+  try { const r = await api('/chat', {body: {question: q, conversation_id: S.conv, choices}}); S.conv = r.conversation_id; $('#thk').outerHTML = answerCard(r, q); S.loadConvs && S.loadConvs(); }
+  catch (e) { $('#thk').outerHTML = errBox(e); }
+  S.busy = false;
+  $('#thk') ? $('#thk').scrollIntoView({behavior: 'smooth', block: 'end'}) : th.lastElementChild && th.lastElementChild.scrollIntoView({behavior: 'smooth', block: 'nearest'});
+}
+
+VIEWS.investigations = async () => {
+  page(head('Investigations', 'Bounded, automatic or on-demand investigations. Each shows its plan, the queries it ran, its evidence and how it was verified.') + needData() + spin());
+  try {
+    const list = await api('/investigations'); const metrics = (S.catalog.metrics || []).filter(m => !m.sensitive);
+    page(head('Investigations', 'Bounded, automatic or on-demand investigations. Each shows its plan, the queries it ran, its evidence and how it was verified.') + needData() +
+    (can('decisions:propose') && metrics.length ? `<div class="card"><h2>New investigation</h2><div class="row"><select id="im" aria-label="Metric">${metrics.map(m => `<option value="${esc(m.name)}">${esc(m.name.replace(/_/g, ' '))}</option>`).join('')}</select><input id="iy" type="number" placeholder="Year (optional)" style="width:140px"><input id="imo" type="number" min="1" max="12" placeholder="Month 1-12" style="width:130px"><button class="btn pri" id="igo" type="button">Investigate</button></div><div id="imsg"></div></div>` : '') +
+    `<div class="layout"><div class="card"><h2>History (${list.length})</h2>${list.length ? list.map(i => `<div class="item"><a href="#" data-inv="${i.id}" style="display:block;font-weight:650;margin-bottom:6px;overflow-wrap:anywhere">${esc(i.objective)}</a><div class="row">${chip(i.status, i.status === 'complete' ? 'ok' : 'warn')}${chip(i.trigger)}<span class="small">${when(i.created_at)}</span></div></div>`).join('') : '<div class="empty">No investigations yet.</div>'}</div><div id="invd" style="min-width:0"><div class="card empty">Choose an investigation from the history panel to inspect its stages, evidence and recommendations.</div></div></div>`);
+    $('#igo') && ($('#igo').onclick = async () => { $('#imsg').innerHTML = spin('Investigating...'); try { const b = {metric: $('#im').value}; if ($('#iy').value && $('#imo').value) { b.period_year = +$('#iy').value; b.period_month = +$('#imo').value; } const r = await api('/investigations', {body: b}); S.openInv = r.id; VIEWS.investigations(); } catch (e) { $('#imsg').innerHTML = errBox(e); } });
+    document.querySelectorAll('[data-inv]').forEach(a => a.onclick = async e => { e.preventDefault(); openInv(+a.dataset.inv); });
+    if (S.openInv) { const id = S.openInv; S.openInv = null; openInv(id); }
+  } catch (e) { page(head('Investigations', '') + errBox(e)); }
+};
+async function openInv(id) {
+  const el = $('#invd'); if (!el) return;
+  el.innerHTML = `<div class="card">${spin('Loading investigation...')}</div>`;
+  try {
+    const i = await api('/investigations/' + id), c = i.conclusion || {};
+    const target = $('#invd'); if (!target) return;
+    target.innerHTML = `<div class="card">
+    <h2 style="overflow-wrap:anywhere">${esc(i.objective)}</h2>
+    <div class="row" style="margin-bottom:10px">${chip(i.status, i.status === 'complete' ? 'ok' : 'warn')}${chip(i.trigger)}${c.graph ? chip('workflow: ' + c.graph) : ''}${c.confidence != null ? chip('confidence ' + Math.round(c.confidence * 100) + '%', 'acc') : ''}</div>
+    <h3>Execution stages &amp; tools used</h3>
+    <ol class="steps">${(i.steps || []).map(s => `<li><span class="dot ${esc(s.status)}"></span><b>${esc(s.name)}</b><div class="small">${esc(s.detail)} ${s.queries && s.queries.length ? 'Queries: ' + esc(s.queries.slice(0, 8).join(', ')) : ''}</div></li>`).join('')}</ol>
+    <h3>Measured finding</h3>
+    <div class="card-elevated" style="border-left:3px solid var(--accent)">${(c.lines || [c.headline || '']).map(l => `<p style="margin:4px 0">${esc(l)}</p>`).join('')}${c.note ? `<p class="small" style="margin:6px 0 0">${esc(c.note)}</p>` : ''}</div>
+    ${(c.charts || []).length ? `<div class="charts">${c.charts.map(chart).join('')}</div>` : ''}
+    ${(c.recommendations || []).length ? `<h3>Recommendations</h3>${c.recommendations.map(r => `<div class="item"><b>${esc(r.title)}</b><div class="small" style="margin:4px 0">${esc(r.why)}</div><div class="small">${esc(r.impact)} · Risk: ${esc(r.risk)}</div></div>`).join('')}` : ''}
+    ${(c.caveats || []).length ? `<h3>Caveats</h3><ul>${c.caveats.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+    <div class="row" style="margin-top:12px">${i.answer_id ? `<button class="btn" id="rp" type="button">Replay and verify</button><span class="small">Proof ${esc(i.answer_id)}</span>` : ''}</div><div id="rpm"></div>
+  </div>`;
+  $('#rp') && ($('#rp').onclick = async () => { try { const r = await api(`/investigations/${id}/replay`, {body: {}}); $('#rpm').innerHTML = `<div class="${r.all_match ? 'okmsg' : 'err'}">${r.all_match ? `Verified: ${r.queries.length} queries and ${r.charts.length} charts rebuilt exactly.` : 'The data has changed since this investigation ran.'}</div>`; } catch (e) { $('#rpm').innerHTML = errBox(e); } });
+  } catch (e) { const target = $('#invd'); if (target) target.innerHTML = `<div class="card">${errBox(e)}</div>`; }
+}
+
+VIEWS.market = async () => {
+  let p = {web_research: {configured: false}, language_model: {configured: false}};
+  try { p = await api('/settings/providers'); } catch (e) {}
+  page(head('Market Intelligence', 'Public information about companies, competitors and industries, with sources and dates. Kept strictly separate from your internal company data.') +
+  (!p.web_research.configured ? `<div class="warnmsg">Web research is not set up. Add a TAVILY_API_KEY to the server settings to enable live web research.</div>` : '') +
+  (!p.language_model.configured ? `<div class="warnmsg">No language model is configured, so raw sources will appear without a synthesized summary.</div>` : '') +
+  `<div class="card"><h2>External Research</h2><div class="row"><input id="rq" style="flex:1;min-width:220px" placeholder="What has competitor X announced recently?"><button class="btn pri" id="rgo" type="button" ${can('research') ? '' : 'disabled'}>Research</button></div><div id="rout"></div></div>
+  <div class="card"><h2>Compare Two Companies</h2><div class="row"><input id="ca" placeholder="Company A" style="flex:1;min-width:150px"><input id="cb" placeholder="Company B" style="flex:1;min-width:150px"><input id="cs" placeholder="Aspects, e.g. revenue, products" style="flex:1.5;min-width:180px"><button class="btn pri" id="cgo" type="button" ${can('research') ? '' : 'disabled'}>Compare</button></div><div id="cout"></div></div>
+  <div class="card"><h2>Competitor Price Monitoring</h2><p class="small">Track manually recorded competitor product prices, analyze price gaps against internal transactions, and inspect price movements.</p>
+  <div class="row" style="margin-bottom:14px">
+    <button class="btn pri" id="cprice_sync" type="button">Compare with Internal Prices</button>
+    <button class="btn" id="cprice_trends" type="button">View Price Changes</button>
+    <button class="btn" id="cprice_manage" type="button">Manage Competitors</button>
+    <button class="btn" id="cprice_btn_add_comp" type="button">+ Add Competitor</button>
+    <button class="btn" id="cprice_btn_add_price" type="button">+ Record Price</button>
+  </div>
+  <div id="cprice_forms" style="margin-bottom:14px"></div>
+  <div id="cprice_view"></div></div>`);
+
+  $('#rgo').onclick = async () => {
+    $('#rout').innerHTML = spin('Searching public sources and extracting facts...');
+    try { $('#rout').innerHTML = externalBlock(await api('/research', {body: {question: $('#rq').value}})); }
+    catch (e) { $('#rout').innerHTML = errBox(e); }
+  };
+
+  $('#cgo').onclick = async () => {
+    $('#cout').innerHTML = spin('Comparing company data and extracting sourced facts...');
+    try {
+      const ca = $('#ca').value || 'Company A', cb = $('#cb').value || 'Company B';
+      const r = await api('/research/compare', {body: {company_a: ca, company_b: cb, aspects: $('#cs').value || 'revenue'}});
+      const rows = r.comparable || [], quals = r.qualitative || [];
+      let outHtml = '';
+      if (rows.length) {
+        outHtml += `<h3>Comparable Financial &amp; Quantitative Metrics</h3>
+        <div class="scroll"><table><thead><tr><th>Measure</th><th>Unit</th><th>Reporting Period</th><th>${esc(ca)}</th><th>${esc(cb)}</th><th>Difference</th><th>Sources</th></tr></thead><tbody>
+        ${rows.map(x => `<tr><td><b>${esc(x.label)}</b></td><td>${esc(x.unit)}</td><td>${chip(x.period)}</td><td class="n">${esc(x[ca] != null ? x[ca] : x.company_a || 'n/a')}</td><td class="n">${esc(x[cb] != null ? x[cb] : x.company_b || 'n/a')}</td><td class="n"><b>${esc(x.difference || 'n/a')}</b></td><td class="small">${(x.sources || []).map((u, idx) => u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">src ${idx + 1}</a> ` : '').join('')}</td></tr>`).join('')}
+        </tbody></table></div>`;
+      } else {
+        outHtml += '<div class="warnmsg">No exact matching quantitative measure has the same label, unit, and reporting period on both sides.</div>';
+      }
+      if (quals.length) {
+        outHtml += `<h3>Qualitative Strategy &amp; Market Comparison</h3><div class="grid two" style="margin-top:10px">${quals.map(q => `<div class="card-elevated"><b>${esc(q.dimension)}</b><div style="margin-top:6px"><b>${esc(ca)}:</b> ${esc(q.company_a)}</div><div style="margin-top:6px"><b>${esc(cb)}:</b> ${esc(q.company_b)}</div>${q.difference ? `<div class="small" style="margin-top:8px;border-top:1px dashed var(--border);padding-top:6px"><b>Strategic Contrast:</b> ${esc(q.difference)}</div>` : ''}</div>`).join('')}</div>`;
+      }
+      const onlyA = (r.not_comparable && r.not_comparable['only_' + ca.toLowerCase().replace(/ /g, '_')]) || [];
+      const onlyB = (r.not_comparable && r.not_comparable['only_' + cb.toLowerCase().replace(/ /g, '_')]) || [];
+      if (onlyA.length || onlyB.length) {
+        outHtml += `<details style="margin-top:10px"><summary>Unpaired or Single-Sided Disclosures</summary>${onlyA.length ? `<p class="small"><b>Reported only for ${esc(ca)}:</b> ${esc(onlyA.join(', '))}</p>` : ''}${onlyB.length ? `<p class="small"><b>Reported only for ${esc(cb)}:</b> ${esc(onlyB.join(', '))}</p>` : ''}</details>`;
+      }
+      outHtml += `<p class="small" style="margin-top:10px">${esc(r.note || '')}</p>`;
+      setHtml('#cout', outHtml);
+    } catch (e) { if (!e || e.name !== 'AbortError') setHtml('#cout', errBox(e)); }
+  };
+
+  const getInternalProducts = () => {
+    let prods = [];
+    try { if (S.catalog && S.catalog.values) { for (let d in S.catalog.values) { if (S.catalog.values[d].product) prods = prods.concat(Object.values(S.catalog.values[d].product)); } } } catch (e) {}
+    if (!prods.length) prods = ['Wireless Mouse', 'USB-C Hub', 'Mechanical Keyboard', 'Noise-Cancel Headset', 'Office Chair', 'Standing Desk', 'Smart Monitor 27', 'Laptop Pro 14'];
+    return Array.from(new Set(prods)).sort();
+  };
+
+  const loadCompare = async () => {
+    setHtml('#cprice_forms', '');
+    setHtml('#cprice_view', spin('Comparing competitor prices against internal baseline...'));
+    try {
+      const r = await api('/competitors/compare', {signal: S._viewAbort ? S._viewAbort.signal : undefined});
+      if (S.view !== 'market' || !$('#cprice_view')) return;
+      if (!r.items || !r.items.length) { setHtml('#cprice_view', '<div class="empty">No competitor prices recorded yet. Use <b>+ Add Competitor</b> and <b>+ Record Price</b> above.</div>'); return; }
+      setHtml('#cprice_view', `<div class="scroll"><table><thead><tr><th>Internal Product</th><th>Competitor</th><th>Competitor Price</th><th>Internal Avg Selling Price</th><th>Gap</th><th>Price Position</th><th>Observed Date</th></tr></thead><tbody>${r.items.map(x => `<tr><td><b>${esc(x.product_name)}</b></td><td>${esc(x.competitor_name)}</td><td class="n"><b>${esc(x.currency)} ${fmtNum(x.competitor_price)}</b></td><td class="n">${x.internal_price != null ? esc(x.currency) + ' ' + fmtNum(x.internal_price) : '<span class="small">No internal sales</span>'}</td><td class="n">${x.difference != null ? (x.difference > 0 ? '+' : '') + fmtNum(x.difference) + ' (' + (x.difference_pct > 0 ? '+' : '') + x.difference_pct + '%)' : 'n/a'}</td><td>${chip(x.position.replace(/_/g, ' '), x.position === 'competitor_lower' ? 'bad' : x.position === 'competitor_higher' ? 'ok' : 'info')}</td><td class="small">${esc(when(x.observed_at))}</td></tr>`).join('')}</tbody></table></div><p class="small" style="margin-top:8px">${esc(r.note)}</p>`);
+    } catch (e) { if (!e || e.name !== 'AbortError') setHtml('#cprice_view', errBox(e)); }
+  };
+
+  const loadTrends = async () => {
+    setHtml('#cprice_forms', '');
+    setHtml('#cprice_view', spin('Loading price change movements...'));
+    try {
+      const r = await api('/competitors/trends', {signal: S._viewAbort ? S._viewAbort.signal : undefined});
+      if (S.view !== 'market' || !$('#cprice_view')) return;
+      if (!r.changes || !r.changes.length) { setHtml('#cprice_view', '<div class="empty">No price change movements detected yet. Record multiple observations for the same product to track changes.</div>'); return; }
+      setHtml('#cprice_view', `<div class="scroll"><table><thead><tr><th>Product</th><th>Competitor</th><th>Old Price</th><th>New Price</th><th>Change</th><th>Previous Date</th><th>Changed Date</th></tr></thead><tbody>${r.changes.map(x => `<tr><td><b>${esc(x.product_name)}</b></td><td>${esc(x.competitor_name)}</td><td class="n">${esc(x.currency)} ${fmtNum(x.old_price)}</td><td class="n"><b>${esc(x.currency)} ${fmtNum(x.new_price)}</b></td><td class="n">${(x.difference > 0 ? '+' : '') + fmtNum(x.difference)} (${(x.difference_pct > 0 ? '+' : '') + x.difference_pct}%)</td><td class="small">${esc(when(x.previous_observed_at))}</td><td class="small">${esc(when(x.changed_at))}</td></tr>`).join('')}</tbody></table></div>`);
+    } catch (e) { if (!e || e.name !== 'AbortError') setHtml('#cprice_view', errBox(e)); }
+  };
+
+  const loadCompetitors = async () => {
+    setHtml('#cprice_forms', '');
+    setHtml('#cprice_view', spin('Loading competitors...'));
+    try {
+      const r = await api('/competitors', {signal: S._viewAbort ? S._viewAbort.signal : undefined});
+      if (S.view !== 'market' || !$('#cprice_view')) return;
+      const comps = r.competitors || [];
+      if (!comps.length) { setHtml('#cprice_view', '<div class="empty">No competitors registered yet. Click <b>+ Add Competitor</b> above.</div>'); return; }
+      setHtml('#cprice_view', `<div class="scroll"><table><thead><tr><th>Competitor Name</th><th>Domain</th><th>Description</th><th>Status</th><th>Registered</th><th>Actions</th></tr></thead><tbody>${comps.map(c => `<tr><td><b>${esc(c.name)}</b></td><td>${c.domain ? `<a href="https://${esc(c.domain)}" target="_blank" rel="noopener noreferrer">${esc(c.domain)}</a>` : '—'}</td><td>${esc(c.description || '—')}</td><td>${chip(c.is_active ? 'Active' : 'Inactive', c.is_active ? 'ok' : 'warn')}</td><td class="small">${esc(when(c.created_at))}</td><td><button class="btn sm danger" data-delcomp="${c.id}">Delete</button></td></tr>`).join('')}</tbody></table></div>`);
+      document.querySelectorAll('[data-delcomp]').forEach(b => {
+        b.onclick = async () => { if (confirm('Delete this competitor and all associated price observations?')) { try { await api('/competitors/' + b.dataset.delcomp, {method: 'DELETE'}); loadCompetitors(); } catch (err) { alert(err.message); } } };
+      });
+    } catch (e) { if (!e || e.name !== 'AbortError') setHtml('#cprice_view', errBox(e)); }
+  };
+
+  const showAddCompetitorForm = () => {
+    $('#cprice_forms').innerHTML = `<div class="card-elevated" style="border-color:var(--accent-border)">
+      <h3>Register New Competitor</h3>
+      <div class="grid two" style="margin-top:8px">
+        <div><label for="new_comp_name">Competitor Name *</label><input id="new_comp_name" placeholder="e.g. Acme Tech Solutions" style="width:100%"></div>
+        <div><label for="new_comp_domain">Website Domain</label><input id="new_comp_domain" placeholder="e.g. acmetech.com" style="width:100%"></div>
+      </div>
+      <div style="margin-top:8px"><label for="new_comp_desc">Description</label><input id="new_comp_desc" placeholder="Primary business, pricing tier, market position" style="width:100%"></div>
+      <div class="row" style="margin-top:12px"><button class="btn pri" id="save_comp_btn" type="button">Save Competitor</button><button class="btn" id="cancel_comp_btn" type="button">Cancel</button></div>
+      <div id="comp_form_err"></div>
+    </div>`;
+    $('#cancel_comp_btn').onclick = () => { $('#cprice_forms').innerHTML = ''; };
+    $('#save_comp_btn').onclick = async () => {
+      const name = ($('#new_comp_name').value || '').trim();
+      if (!name) { $('#comp_form_err').innerHTML = errBox('Competitor name is required.'); return; }
+      try { await api('/competitors', {body: {name, domain: $('#new_comp_domain').value, description: $('#new_comp_desc').value}}); $('#cprice_forms').innerHTML = '<div class="okmsg">Competitor saved successfully.</div>'; setTimeout(loadCompetitors, 600); }
+      catch (e) { $('#comp_form_err').innerHTML = errBox(e); }
+    };
+  };
+
+  const showAddPriceForm = async () => {
+    $('#cprice_forms').innerHTML = spin('Preparing price observation form...');
+    try {
+      const r = await api('/competitors'), comps = r.competitors || [];
+      if (!comps.length) { $('#cprice_forms').innerHTML = '<div class="warnmsg">Please register at least one competitor first. <button class="btn sm" id="reg_first_comp">Add Competitor</button></div>'; $('#reg_first_comp').onclick = showAddCompetitorForm; return; }
+      const prods = getInternalProducts();
+      $('#cprice_forms').innerHTML = `<div class="card-elevated" style="border-color:var(--accent-border)">
+        <h3>Record Competitor Price Observation</h3>
+        <p class="small">Log an observed market price and map it to an internal catalog product to calculate price gaps.</p>
+        <div class="grid two" style="margin-top:8px">
+          <div><label for="rec_comp_sel">Competitor *</label><select id="rec_comp_sel" style="width:100%">${comps.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></div>
+          <div><label for="rec_prod_input">Internal Product (or custom name) *</label><input id="rec_prod_input" list="internal_prods_datalist" placeholder="Select or type product name" style="width:100%" value="${esc(prods[0] || '')}"><datalist id="internal_prods_datalist">${prods.map(p => `<option value="${esc(p)}">`).join('')}</datalist></div>
+        </div>
+        <div class="grid three" style="margin-top:8px">
+          <div><label for="rec_price_val">Price *</label><input id="rec_price_val" type="number" step="0.01" placeholder="e.g. 1499.00" style="width:100%"></div>
+          <div><label for="rec_curr_sel">Currency</label><select id="rec_curr_sel" style="width:100%"><option value="INR" selected>INR (₹)</option><option value="USD">USD ($)</option><option value="EUR">EUR (€)</option><option value="GBP">GBP (£)</option></select></div>
+          <div><label for="rec_unit_input">Unit</label><input id="rec_unit_input" value="unit" style="width:100%"></div>
+        </div>
+        <div class="grid two" style="margin-top:8px">
+          <div><label for="rec_src_type">Source Type</label><select id="rec_src_type" style="width:100%"><option value="manual" selected>Manual Observation</option><option value="web_search">Web Search / Reference</option><option value="quotation">Direct Quotation</option><option value="feed">Marketplace Feed</option></select></div>
+          <div><label for="rec_src_url">Source URL / Reference</label><input id="rec_src_url" placeholder="https://..." style="width:100%"></div>
+        </div>
+        <div style="margin-top:8px"><label for="rec_notes">Notes / Context</label><input id="rec_notes" placeholder="e.g. Promotional discount, bulk package, standard SKU" style="width:100%"></div>
+        <div class="row" style="margin-top:12px"><button class="btn pri" id="save_price_btn" type="button">Record Price</button><button class="btn" id="cancel_price_btn" type="button">Cancel</button></div>
+        <div id="price_form_err"></div>
+      </div>`;
+      $('#cancel_price_btn').onclick = () => { $('#cprice_forms').innerHTML = ''; };
+      $('#save_price_btn').onclick = async () => {
+        const pval = parseFloat($('#rec_price_val').value), prod = ($('#rec_prod_input').value || '').trim(), compId = parseInt($('#rec_comp_sel').value);
+        if (!prod) { $('#price_form_err').innerHTML = errBox('Product name is required.'); return; }
+        if (isNaN(pval) || pval < 0) { $('#price_form_err').innerHTML = errBox('Please enter a valid non-negative price.'); return; }
+        try {
+          await api('/competitors/prices', {body: {competitor_id: compId, product_name: prod, price: pval, currency: $('#rec_curr_sel').value, unit: $('#rec_unit_input').value || 'unit', source_type: $('#rec_src_type').value, source_url: $('#rec_src_url').value, notes: $('#rec_notes').value}});
+          $('#cprice_forms').innerHTML = '<div class="okmsg">Price observation recorded successfully.</div>';
+          setTimeout(loadCompare, 600);
+        } catch (e) { $('#price_form_err').innerHTML = errBox(e); }
+      };
+    } catch (e) { $('#cprice_forms').innerHTML = errBox(e); }
+  };
+
+  $('#cprice_sync').onclick = loadCompare;
+  $('#cprice_trends').onclick = loadTrends;
+  $('#cprice_manage').onclick = loadCompetitors;
+  $('#cprice_btn_add_comp').onclick = showAddCompetitorForm;
+  $('#cprice_btn_add_price').onclick = showAddPriceForm;
+  loadCompare();
+};
+
+VIEWS.monitoring = async () => {
+  page(head('Monitoring', 'Rules, thresholds and alerts. Repeats are merged into one alert; checks also run after every upload and on demand.') + needData() + spin());
+  try {
+    const [rules, alerts] = await Promise.all([api('/monitoring/rules'), api('/alerts?status=all')]);
+    const metrics = (S.catalog.metrics || []).filter(m => !m.sensitive && m.kind !== 'count');
+    const activeAlertsCount = alerts.filter(a => a.status === 'open' || a.status === 'acknowledged').length;
+    const triggeredCount = rules.filter(r => r.last_status === 'triggered').length;
+    page(head('Monitoring', 'Rules, thresholds and alerts. Repeats are merged into one alert; checks also run after every upload and on demand.', `<div class="row"><button class="btn pri" id="runm" type="button">Run checks now</button><span id="rm"></span></div>`) + needData() +
+    `<div class="grid kpis" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">
+      <div class="dash-kpi"><div class="kpi-meta"><div class="l">Active Alerts</div><div class="v ${activeAlertsCount ? 'down' : ''}">${activeAlertsCount}</div><div class="small">${alerts.length} total recorded</div></div></div>
+      <div class="dash-kpi"><div class="kpi-meta"><div class="l">Monitoring Rules</div><div class="v">${rules.length}</div><div class="small">${rules.filter(r => r.enabled).length} enabled</div></div></div>
+      <div class="dash-kpi"><div class="kpi-meta"><div class="l">Triggered Rules</div><div class="v" style="color:${triggeredCount ? 'var(--warning)' : 'var(--success)'}">${triggeredCount}</div><div class="small">Latest check status</div></div></div>
+    </div>
+    <div class="two">
+      <div class="card">
+        <h2>Rules</h2>
+        ${rules.length ? `<div class="scroll"><table><thead><tr><th>Rule</th><th>Metric</th><th>Trigger</th><th>Cadence</th><th>Last run</th><th></th></tr></thead><tbody>${rules.map(r => `<tr><td><b>${esc(r.name)}</b> ${r.enabled ? '' : chip('off')}</td><td>${esc(r.metric)}</td><td>${esc(r.direction)} ${r.threshold_pct}% vs ${esc(r.comparison)}</td><td>${esc(r.cadence)}</td><td class="small">${esc(when(r.last_run))}<br>${r.last_status ? chip(r.last_status, r.last_status === 'triggered' ? 'bad' : r.last_status === 'ok' ? 'ok' : 'warn') : ''}</td><td>${can('rules:manage') ? `<button class="btn sm danger" data-delrule="${r.id}">Delete</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">No monitoring rules configured yet.</div>'}
+        ${can('rules:manage') && metrics.length ? `<div class="card-elevated" style="margin-top:16px"><h3>Add a monitoring rule</h3><div class="row"><input id="rn" placeholder="Rule name" style="flex:1;min-width:140px"><select id="rmet">${metrics.map(m => `<option>${esc(m.name)}</option>`).join('')}</select><select id="rdir"><option>drop</option><option>rise</option><option>either</option></select><input id="rth" type="number" value="10" style="width:84px" title="Threshold percent"><select id="rcmp"><option value="baseline">vs recent average</option><option value="prior">vs previous period</option></select><select id="rsev"><option>medium</option><option>high</option><option>low</option></select><button class="btn pri" id="radd" type="button">Add rule</button></div><div id="rerr"></div></div>` : ''}
+      </div>
+      <div class="card">
+        <h2>Alerts (${alerts.length})</h2>
+        ${alerts.length ? alerts.map(a => `<div class="item sev-${esc(a.severity)}"><div class="row" style="margin-bottom:6px">${sevChip(a.severity)}${chip(a.kind)}${chip(a.status, a.status === 'open' ? 'bad' : a.status === 'resolved' ? 'ok' : 'warn')}${a.occurrences > 1 ? chip('seen ' + a.occurrences + 'x') : ''}${a.confidence ? chip('conf ' + Math.round(a.confidence * 100) + '%', 'acc') : ''}</div><b>${esc(a.title)}</b><div class="small" style="margin-top:4px">${esc(a.why)}</div>${can('decisions:propose') ? `<div class="row" style="margin-top:8px"><button class="btn sm" data-al="acknowledge" data-id="${a.id}">Acknowledge</button><button class="btn sm" data-al="snooze" data-id="${a.id}">Snooze 24h</button><button class="btn sm" data-al="resolve" data-id="${a.id}">Resolve</button>${a.kind !== 'quality' && !a.investigation_id ? `<button class="btn sm pri" data-al="investigate" data-id="${a.id}">Investigate</button>` : ''}${a.investigation_id ? `<a href="#" data-inv="${a.investigation_id}" class="small" style="font-weight:600">Open investigation →</a>` : ''}</div>` : ''}</div>`).join('') : '<div class="empty">No alerts recorded.</div>'}
+      </div>
+    </div>`);
+    $('#runm').onclick = async () => { $('#rm').innerHTML = spin('Running checks...'); try { const r = await api('/monitoring/run', {body: {}}); $('#rm').innerHTML = `<span class="chip ok">${r.rules_run} rules run, ${r.new_alerts} new alerts</span>`; setTimeout(VIEWS.monitoring, 900); } catch (e) { $('#rm').innerHTML = errBox(e); } };
+    $('#radd') && ($('#radd').onclick = async () => { try { await api('/monitoring/rules', {body: {name: $('#rn').value || 'Rule', metric: $('#rmet').value, direction: $('#rdir').value, threshold_pct: +$('#rth').value, comparison: $('#rcmp').value, severity: $('#rsev').value}}); VIEWS.monitoring(); } catch (e) { $('#rerr').innerHTML = errBox(e); } });
+    document.querySelectorAll('[data-delrule]').forEach(b => b.onclick = async () => { await api('/monitoring/rules/' + b.dataset.delrule, {method: 'DELETE'}); VIEWS.monitoring(); });
+    document.querySelectorAll('[data-al]').forEach(b => b.onclick = async () => { try { const r = await api(`/alerts/${b.dataset.id}/${b.dataset.al}`, {body: {}}); if (b.dataset.al === 'investigate') { S.view = 'investigations'; S.openInv = r.id; render(); } else VIEWS.monitoring(); } catch (e) { alert(e.message); } });
+    document.querySelectorAll('[data-inv]').forEach(a => a.onclick = e => { e.preventDefault(); S.view = 'investigations'; S.openInv = +a.dataset.inv; render(); });
+  } catch (e) { page(head('Monitoring', '') + errBox(e)); }
+};
+
+const lifecycleHtml = r => {
+  const steps = ['proposed', 'accepted', 'in_progress', 'implemented', 'evaluated'];
+  const labels = {proposed: 'Proposed', accepted: 'Accepted', in_progress: 'In Progress', implemented: 'Implemented', evaluated: 'Evaluated'};
+  const cur = r.outcome ? 'evaluated' : r.status;
+  if (cur === 'deferred' || cur === 'rejected') return `<div class="lifecycle">${chip(cur, cur === 'rejected' ? 'bad' : 'warn')}</div>`;
+  const curIdx = steps.indexOf(cur);
+  return `<div class="lifecycle">${steps.map((s, idx) => `<span class="lc-step ${idx < curIdx ? 'done' : idx === curIdx ? 'current' : ''}">${labels[s]}</span>${idx < steps.length - 1 ? '<span class="lc-arrow">→</span>' : ''}`).join('')}</div>`;
+};
+
+VIEWS.decisions = async () => {
+  page(head('Decision Center', 'Ranked recommendations with rationale, benefit, effort and risk. Measured findings, estimates and hypotheses are kept apart.') + needData() + spin());
+  try {
+    const [d, inv] = await Promise.all([api('/recommendations'), S.me.organization.has_data ? api('/inventory/cover').catch(() => null) : null]);
+    const st = d.stats;
+    page(head('Decision Center', 'Ranked recommendations with rationale, benefit, effort and risk. Measured findings, estimates and hypotheses are kept apart.') +
+    `<div class="grid kpis">
+      <div class="dash-kpi"><div class="kpi-meta"><div class="l">Recommendations</div><div class="v">${st.total}</div></div></div>
+      <div class="dash-kpi"><div class="kpi-meta"><div class="l">Accepted</div><div class="v">${st.accepted}</div><div class="small">${st.acceptance_rate != null ? Math.round(st.acceptance_rate * 100) + '% of all' : ''}</div></div></div>
+      <div class="dash-kpi"><div class="kpi-meta"><div class="l">In Progress / Implemented</div><div class="v">${(st.in_progress || 0) + (st.implemented || 0)}</div><div class="small">${st.implemented || 0} completed</div></div></div>
+      <div class="dash-kpi"><div class="kpi-meta"><div class="l">Outcomes Recorded</div><div class="v">${st.outcomes_recorded}</div><div class="small">${st.helpful_rate != null ? Math.round(st.helpful_rate * 100) + '% helpful' : 'No outcomes yet'}</div></div></div>
+    </div>
+    <div class="card"><h2>Recommendations</h2>${d.items.length ? d.items.map(r => `<div class="item">
+      <div class="row">${chip(r.kind, r.kind === 'measured' ? 'ok' : r.kind === 'estimate' ? 'info' : 'warn')}${chip(r.status, r.status === 'accepted' || r.status === 'implemented' ? 'ok' : r.status === 'in_progress' ? 'info' : r.status === 'rejected' ? 'bad' : '')}${r.approval !== 'none' ? chip('approval ' + r.approval, r.approval === 'approved' ? 'ok' : r.approval === 'denied' ? 'bad' : 'warn') : ''}${chip('effort ' + r.effort)}</div>
+      <div style="margin-top:8px"><b style="font-size:15px">${esc(r.title)}</b></div>
+      <div style="margin-top:4px">${esc(r.rationale)}</div>
+      <div class="small" style="margin-top:4px">Expected benefit: ${esc(r.benefit || 'not estimated')} · Risk: ${esc(r.risk || 'not assessed')}</div>
+      ${r.target_metric ? `<div class="small" style="margin-top:2px"><b>Target Metric:</b> ${esc(r.target_metric)} ${r.expected_outcome ? `· Expected: ${esc(r.expected_outcome)}` : ''}</div>` : ''}
+      ${lifecycleHtml(r)}
+      ${r.outcome ? `<div class="okmsg"><b>Outcome (${esc(r.outcome_rating)}):</b> ${esc(r.outcome)}${r.metric_change_pct != null ? `<br><b>Metric Change:</b> ${(r.metric_change_pct > 0 ? '+' : '') + r.metric_change_pct}% (Before: ${r.metric_before}, After: ${r.metric_after})` : ''}</div>` : ''}
+      ${r.outcome_notes ? `<div class="small" style="margin-top:4px">${esc(r.outcome_notes).replace(/\n/g, '<br>')}</div>` : ''}
+      <div class="row" style="margin-top:8px">${can('decisions:propose') && r.approval === 'none' ? `<button class="btn sm" data-rq="${r.id}">Request approval</button>` : ''}${can('decisions:decide') && r.status === 'proposed' ? `<button class="btn sm pri" data-dc="accepted" data-id="${r.id}">Accept and approve</button><button class="btn sm" data-dc="deferred" data-id="${r.id}">Defer</button><button class="btn sm danger" data-dc="rejected" data-id="${r.id}">Reject</button>` : ''}${can('decisions:decide') && r.status === 'accepted' ? `<button class="btn sm pri" data-prog="${r.id}">Start Implementation</button>` : ''}${can('decisions:decide') && (r.status === 'accepted' || r.status === 'in_progress') ? `<button class="btn sm" data-impl="${r.id}">Mark Implemented</button>` : ''}${can('decisions:propose') && r.status === 'implemented' ? `<button class="btn sm pri" data-oc="${r.id}">Evaluate Outcome</button>` : ''}</div>
+    </div>`).join('') : '<div class="empty">No recommendations yet. Investigations and the AI Analyst generate them.</div>'}</div>
+    <div class="card"><h2>Inventory Risk</h2>${inv && inv.available ? `<p class="small">${esc(inv.method)} ${esc(inv.caveat)}</p><div class="scroll"><table><thead><tr><th>Product</th><th>On hand</th><th>Daily demand</th><th>Cover days</th><th>Lead days</th><th>Risk</th><th>Reorder notes</th></tr></thead><tbody>${inv.rows.slice(0, 15).map(r => `<tr><td><b>${esc(r.product)}</b></td><td class="n">${fmtNum(r.on_hand)}</td><td class="n">${fmtNum(r.daily_demand)}</td><td class="n">${r.cover_days == null ? 'n/a' : fmtNum(r.cover_days)}</td><td class="n">${r.lead_days == null ? 'n/a' : fmtNum(r.lead_days)}</td><td>${chip(r.risk, r.risk === 'high' ? 'bad' : r.risk === 'medium' ? 'warn' : 'ok')}</td><td class="small">${esc((r.below_reorder || []).join('; '))}</td></tr>`).join('')}</tbody></table></div>` : `<div class="empty">${esc(inv ? inv.reason : 'Upload inventory and sales data to see stock cover.')}</div>`}</div>
+    <div class="card"><h2>What-If Analysis</h2><p class="small">Run elasticity-based price simulations via the AI Analyst, for example "What if we raise prices by 5%?". Assumptions are always labelled.</p><button class="btn pri" onclick="analystAsk('What if we raise prices by 5%?')">Run a price what-if</button></div>`);
+    document.querySelectorAll('[data-rq]').forEach(b => b.onclick = async () => { await api(`/recommendations/${b.dataset.rq}/request-approval`, {body: {}}); VIEWS.decisions(); });
+    document.querySelectorAll('[data-dc]').forEach(b => b.onclick = async () => { await api(`/recommendations/${b.dataset.id}/decide`, {body: {decision: b.dataset.dc, approval: b.dataset.dc === 'accepted' ? 'approved' : null}}); VIEWS.decisions(); });
+    document.querySelectorAll('[data-prog]').forEach(b => b.onclick = async () => { await api(`/recommendations/${b.dataset.prog}/in-progress`, {body: {}}); VIEWS.decisions(); });
+    document.querySelectorAll('[data-impl]').forEach(b => b.onclick = async () => {
+      const tm = prompt('Target metric name (e.g. gross_margin, return_rate):', 'gross_margin');
+      const eo = prompt('Expected outcome description:', 'Improve margin by 200 bps');
+      await api(`/recommendations/${b.dataset.impl}/implement`, {body: {target_metric: tm || '', expected_outcome: eo || ''}});
+      VIEWS.decisions();
+    });
+    document.querySelectorAll('[data-oc]').forEach(b => b.onclick = () => {
+      const rid = b.dataset.oc;
+      const backdrop = document.createElement('div');
+      backdrop.className = 'modal-backdrop';
+      backdrop.innerHTML = `<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="oc_title">
+        <h3 id="oc_title" style="margin-top:0">Evaluate Recommendation Outcome</h3>
+        <label for="oc_txt">What happened after implementation?</label><textarea id="oc_txt" rows="3" placeholder="Describe the measured outcome..."></textarea>
+        <label for="oc_rt">Was it helpful?</label><select id="oc_rt" style="width:100%"><option value="helpful">helpful</option><option value="neutral">neutral</option><option value="not_helpful">not helpful</option></select>
+        <div class="grid two" style="margin-top:8px"><div><label for="oc_mb">Baseline Metric Value (Before)</label><input id="oc_mb" type="number" step="any" placeholder="e.g. 30.0" style="width:100%"></div>
+        <div><label for="oc_ma">Observed Value (After)</label><input id="oc_ma" type="number" step="any" placeholder="e.g. 32.5" style="width:100%"></div></div>
+        <div class="row" style="margin-top:16px"><button class="btn pri" id="oc_submit" type="button">Save Evaluation</button><button class="btn" id="oc_cancel" type="button">Cancel</button></div>
+      </div>`;
+      document.body.appendChild(backdrop);
+      $('#oc_cancel').onclick = () => backdrop.remove();
+      backdrop.onclick = ev => { if (ev.target === backdrop) backdrop.remove(); };
+      $('#oc_submit').onclick = async () => {
+        const body = {text: $('#oc_txt').value.trim() || 'Outcome evaluated', rating: $('#oc_rt').value};
+        if ($('#oc_mb').value) body.metric_before = parseFloat($('#oc_mb').value);
+        if ($('#oc_ma').value) body.metric_after = parseFloat($('#oc_ma').value);
+        await api(`/recommendations/${rid}/outcome`, {body});
+        backdrop.remove();
+        VIEWS.decisions();
+      };
+    });
+  } catch (e) { page(head('Decision Center', '') + errBox(e)); }
+};
+
+/* ------------------------------------------------------------ data uploads */
+VIEWS.data = async () => {
+  const o = S.me.organization;
+  page(head('Data Uploads', 'Upload CSV or Excel files in common business layouts. NEXORA inspects the structure, suggests column meanings, and asks you to confirm before activating.') + spin());
+  try {
+    const ds = await api('/data-sources');
+    const rels = ds.datasets.some(d => d.status === 'active') ? await api('/relationships') : [];
+    page(head('Data Uploads', 'Upload CSV or Excel files in common business layouts. NEXORA inspects the structure, suggests column meanings, and asks you to confirm before activating.') +
+    (!o.onboarded && can('workspace:edit') ? onboardCard(o) : '') +
+    (can('data:upload') ? `<div class="card"><div class="drop" id="drop"><div style="margin-bottom:8px;color:var(--accent)">${ICONS.data}</div><b>Drag CSV or Excel files here</b> or <label style="display:inline;margin:0"><input type="file" id="fi" multiple accept=".csv,.xlsx,.xlsm" hidden><a href="#" onclick="document.getElementById('fi').click();return false">choose files</a></label><div class="small" style="margin-top:4px">CSV or XLSX, up to 25 MB each. Sheets and tables are detected automatically.</div></div><div id="upmsg"></div></div>` : '') +
+    `<div id="reviewbox"></div>
+    <div class="card"><h2>Tables</h2>${ds.datasets.length ? `<div class="scroll"><table><thead><tr><th>Name</th><th>Source</th><th>Rows</th><th>Category</th><th>Status</th><th>Needs your decision</th><th></th></tr></thead><tbody>${ds.datasets.map(d => `<tr><td style="overflow-wrap:anywhere"><b>${esc(d.name)}</b> ${d.version ? chip('v' + d.version) : ''}</td><td class="small" style="overflow-wrap:anywhere">${esc(d.sheet)}</td><td class="n">${fmtNum(d.rows)}</td><td>${esc(d.category)}${d.use_as === 'lookup' && d.status === 'active' ? ' ' + chip('lookup') : ''}</td><td>${chip(d.status, d.status === 'active' ? 'ok' : d.status === 'draft' ? 'warn' : '')}</td><td class="small">${esc((d.needs || []).join(', ') || (d.status === 'draft' ? 'review and approve' : '—'))}</td><td>${d.status === 'draft' && can('data:approve') ? `<button class="btn sm pri" data-rev="${d.id}">Review</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">No datasets uploaded yet.</div>'}
+    ${ds.notes && ds.notes.length ? `<div class="warnmsg">${ds.notes.map(esc).join('<br>')}</div>` : ''}</div>
+    ${ds.datasets.some(d => d.status === 'active') ? `<div class="card"><h2>Relationships Between Tables</h2><p class="small">Proposed from matching column names and values. Nothing is joined until you approve it.</p>${can('data:approve') ? '<div class="row" style="margin-bottom:10px"><button class="btn" id="proprel" type="button">Find relationships</button><button class="btn pri" id="rebuild" type="button">Rebuild the workspace</button></div>' : ''}<div id="relmsg"></div>${rels.length ? `<div class="scroll"><table><thead><tr><th>Child table</th><th>Parent table</th><th>Match</th><th>Status</th><th></th></tr></thead><tbody>${rels.map(r => `<tr><td>${esc(r.child)}.${esc(r.child_column)}</td><td>${esc(r.parent)}.${esc(r.parent_column)}</td><td class="small">${Math.round(r.coverage * 100)}% matched${r.orphans ? ', ' + r.orphans + ' unmatched' : ''}</td><td>${chip(r.status, r.status === 'approved' ? 'ok' : r.status === 'rejected' ? 'bad' : 'warn')}</td><td>${can('data:approve') ? `<div class="row"><button class="btn sm" data-rel="approved" data-id="${r.id}">Approve</button><button class="btn sm danger" data-rel="rejected" data-id="${r.id}">Reject</button></div>` : ''}</td></tr>`).join('')}</tbody></table></div>` : ''}</div>` : ''}
+    <div class="card"><h2>Uploaded Files</h2>${ds.uploads.map(u => `<div class="item"><div class="row"><b style="overflow-wrap:anywhere">${esc(u.filename)}</b><span class="sp"></span><span class="small">${fmtNum(u.size / 1024)} KB · ${esc(when(u.created_at))}</span></div>${(u.warnings || []).map(w => `<div class="small warnmsg">${esc(w)}</div>`).join('')}</div>`).join('') || '<div class="empty">No files uploaded yet.</div>'}</div>`);
+    wireUpload(); wireOnboard();
+    document.querySelectorAll('[data-rev]').forEach(b => b.onclick = () => reviewDataset(+b.dataset.rev));
+    $('#proprel') && ($('#proprel').onclick = async () => { await api('/relationships/propose', {body: {}}); VIEWS.data(); });
+    $('#rebuild') && ($('#rebuild').onclick = async () => { $('#relmsg').innerHTML = spin('Rebuilding workspace...'); try { const r = await api('/workspace/rebuild', {body: {}}); S.me = await api('/auth/me'); S.catalog = await api('/catalog'); $('#relmsg').innerHTML = `<div class="okmsg">Workspace ready: ${r.metrics.length} measures across ${r.domains.length} dataset(s).</div>`; } catch (e) { $('#relmsg').innerHTML = errBox(e); } });
+    document.querySelectorAll('[data-rel]').forEach(b => b.onclick = async () => { await api('/relationships/' + b.dataset.id, {body: {status: b.dataset.rel}}); VIEWS.data(); });
+    if (S.review) reviewDataset(S.review);
+  } catch (e) { page(head('Data Uploads', '') + errBox(e)); }
+};
+function onboardCard(o) {
+  return `<div class="card"><h2>Welcome to NEXORA — Workspace Setup</h2><div class="row top-align"><div><label>Company name</label><input id="ob_n" value="${esc(o.name)}"></div><div><label>Industry</label><input id="ob_i" value="${esc(o.industry)}"></div><div><label>Currency code</label><input id="ob_c" value="${esc(o.currency)}" style="width:84px"></div><div><label>Symbol</label><input id="ob_s" value="${esc(o.currency_symbol)}" style="width:64px"></div><div><label>Digit grouping</label><select id="ob_g"><option value="indian" ${o.number_style === 'indian' ? 'selected' : ''}>Indian (lakh, crore)</option><option value="intl" ${o.number_style === 'intl' ? 'selected' : ''}>International (K, M)</option></select></div><div><label>Time zone</label><input id="ob_t" value="${esc(o.timezone)}"></div><div><label>Fiscal year starts (month)</label><input id="ob_f" type="number" min="1" max="12" value="${o.fiscal_year_start}" style="width:78px"></div></div><p style="margin-top:14px"><button class="btn pri" id="ob_go" type="button">Save and continue</button></p></div>`;
+}
+function wireOnboard() {
+  $('#ob_go') && ($('#ob_go').onclick = async () => { await api('/organizations/current', {method: 'PUT', body: {name: $('#ob_n').value, industry: $('#ob_i').value, currency: $('#ob_c').value.toUpperCase(), currency_symbol: $('#ob_s').value, number_style: $('#ob_g').value, timezone: $('#ob_t').value, fiscal_year_start: +$('#ob_f').value, onboarded: true}}); S.me = await api('/auth/me'); VIEWS.data(); });
+}
+function wireUpload() {
+  const drop = $('#drop'); if (!drop) return;
+  const send = async files => {
+    $('#upmsg').innerHTML = spin('Inspecting uploaded files...'); let out = '';
+    for (const f of files) {
+      const fd = new FormData(); fd.append('file', f);
+      try { const r = await api('/data-sources/uploads', {form: fd}); out += `<div class="okmsg">${esc(f.name)}: found ${r.datasets.length} table(s).</div>` + (r.warnings || []).map(w => `<div class="warnmsg">${esc(w)}</div>`).join(''); }
+      catch (e) { out += `<div class="err">${esc(f.name)}: ${esc(e.message)}</div>`; }
+    }
+    $('#upmsg').innerHTML = out; setTimeout(VIEWS.data, 600);
+  };
+  drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); }; drop.ondragleave = () => drop.classList.remove('over');
+  drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); send([...e.dataTransfer.files]); };
+  $('#fi').onchange = e => send([...e.target.files]);
+}
+async function reviewDataset(id) {
+  S.review = id;
+  const d = await api('/data-sources/datasets/' + id), box = $('#reviewbox'); if (!box) return;
+  const sug = d.suggestions, prof = {}; (d.profile.columns || []).forEach(c => prof[c.name] = c);
+  const hd = d.profile.header || {}, ct = d.crosstab || {};
+  const statusCol = sug.columns.find(c => c.role === 'status'), sv = statusCol && prof[statusCol.name] ? (prof[statusCol.name].values || []) : [];
+  const guess = sv.filter(v => /cancel|void|refund|return|reject|fail/i.test(v));
+  const needsAmount = sug.columns.some(c => c.role === 'amount');
+  box.innerHTML = `<div class="card" style="border-color:var(--accent-border)"><h2>Review: ${esc(d.name)}</h2><p class="small">${esc(d.sheet)} · ${fmtNum(d.profile.rows)} rows${d.profile.preamble && d.profile.preamble.length ? ' · skipped title rows: ' + esc(d.profile.preamble.join(' / ')) : ''}${d.profile.total_rows_removed ? ` · ${d.profile.total_rows_removed} "Total" row(s) excluded` : ''}</p>
+  ${hd.ambiguous ? `<div class="warnmsg">More than one row could be the header. Which one is it? ${hd.candidates.map(c => `<button class="btn sm" data-hdr="${c.row}">Row ${c.row + 1}</button>`).join(' ')}</div>` : ''}
+  ${ct.is_crosstab ? `<div class="warnmsg">Cross-tab detected (${esc((ct.period_columns || []).slice(0, 4).join(', '))}...). <label style="display:inline"><input type="radio" name="ctd" value="unpivot" ${ct.decision === 'unpivot' ? 'checked' : ''}> Reshape to one row per period</label> <label style="display:inline"><input type="radio" name="ctd" value="keep" ${ct.decision === 'keep' ? 'checked' : ''}> Keep as is</label></div>` : ''}
+  ${(d.quality || []).length ? `<h3>Data quality</h3>${d.quality.map(q => `<div class="${q.severity === 'error' ? 'err' : 'warnmsg'}">${esc(q.message)}</div>`).join('')}` : '<div class="okmsg">No quality problems found.</div>'}
+  <h3>Preview</h3>${table({title: 'First rows', columns: sug.preview.columns, rows: sug.preview.rows})}
+  <h3>Semantic column mapping</h3><p class="small">Suggestions come from column names and values. Review and adjust any uncertain columns.</p>
+  <div class="row top-align"><div><label>Table name</label><input id="rv_name" value="${esc(d.name)}"></div><div><label>Category ${sug.category.needs_confirmation ? '(please confirm)' : ''}</label><select id="rv_cat">${CATS.map(c => `<option ${c === d.category ? 'selected' : ''}>${c}</option>`).join('')}</select></div><div><label>Use for</label><select id="rv_use"><option value="">default</option><option value="analysis">analysis</option><option value="lookup">lookup only</option></select></div></div>
+  <div class="small" style="margin:6px 0">${esc(sug.category.reason)}</div>
+  <div class="scroll"><table class="cols"><thead><tr><th>Column</th><th>Type found</th><th>Missing</th><th>Examples</th><th>Meaning</th><th>Include</th><th>Personal</th><th>Date order</th></tr></thead><tbody>${sug.columns.map((c, i) => `<tr><td><b>${esc(c.name)}</b>${c.needs_confirmation.length ? '<br>' + chip('confirm: ' + c.needs_confirmation.join(', '), 'warn') : ''}</td><td>${esc(c.raw_type)}${c.currencies.length ? ' ' + esc(c.currencies.join('/')) : ''}</td><td class="n">${prof[c.name] ? prof[c.name].null_pct : 0}%</td><td class="small">${esc(((prof[c.name] || {}).samples || []).slice(0, 3).join(' | '))}</td>
+  <td><select data-r="${i}">${ROLES.map(r => `<option ${r === c.role ? 'selected' : ''}>${r}</option>`).join('')}</select><div class="small">${esc(c.reason)}</div></td><td><input type="checkbox" data-i="${i}" checked></td><td><input type="checkbox" data-p="${i}" ${c.pii ? 'checked' : ''}></td><td>${(c.date_format === 'ambiguous' || c.date_format === 'mixed') ? `<select data-df="${i}"><option value="">choose...</option><option value="dmy">day first (31/12/2026)</option><option value="mdy">month first (12/31/2026)</option></select>` : esc(c.date_format || '')}</td></tr>`).join('')}</tbody></table></div>
+  ${needsAmount ? `<div class="warnmsg"><b>An "Amount" column is not automatically revenue.</b> What does it mean? <select id="rv_am"><option value="">choose...</option><option>revenue</option><option>expense</option><option>tax</option><option>balance</option><option>other</option></select> Currency <input id="rv_cur" value="${esc(S.me.organization.currency)}" style="width:74px"></div>` : ''}
+  ${statusCol ? `<div class="warnmsg"><b>Which ${esc(statusCol.name)} values should be excluded from totals?</b><div class="row" style="margin-top:6px">${sv.map(v => `<label style="display:inline"><input type="checkbox" data-ex="${esc(v)}" ${guess.includes(v) ? 'checked' : ''}> ${esc(v)}</label>`).join(' ')}</div><span class="small">Suggested: ${esc(guess.join(', ') || 'none')}.</span></div>` : ''}
+  <div class="row" style="margin-top:12px"><button class="btn pri" id="rv_go" type="button">Make available to AI Analyst</button><button class="btn" id="rv_cancel" type="button">Close</button></div><div id="rv_msg"></div></div>`;
+  box.scrollIntoView({behavior: 'smooth'});
+  document.querySelectorAll('[data-hdr]').forEach(b => b.onclick = async () => { await api(`/data-sources/${id}/profile`, {body: {header_index: +b.dataset.hdr}}); reviewDataset(id); });
+  document.querySelectorAll('[name=ctd]').forEach(r => r.onchange = async () => { await api(`/data-sources/${id}/profile`, {body: {crosstab_decision: r.value}}); reviewDataset(id); });
+  $('#rv_cancel').onclick = () => { S.review = null; box.innerHTML = ''; };
+  $('#rv_go').onclick = async () => {
+    const goBtn = $('#rv_go'), cancelBtn = $('#rv_cancel');
+    if (goBtn.disabled) return;
+    goBtn.disabled = true; if (cancelBtn) cancelBtn.disabled = true;
+    const cols = sug.columns.map((c, i) => ({name: c.name, role: document.querySelector(`[data-r="${i}"]`).value, include: document.querySelector(`[data-i="${i}"]`).checked, pii: document.querySelector(`[data-p="${i}"]`).checked, date_format: (document.querySelector(`[data-df="${i}"]`) || {}).value || null}));
+    const settings = {excluded_statuses: [...document.querySelectorAll('[data-ex]')].filter(x => x.checked).map(x => x.dataset.ex)};
+    if ($('#rv_am')) { settings.amount_meaning = $('#rv_am').value; settings.currency = $('#rv_cur').value.toUpperCase(); }
+    const ctr = document.querySelector('[name=ctd]:checked');
+    const body = {name: $('#rv_name').value, category: $('#rv_cat').value, use_as: $('#rv_use').value || null, columns: cols, settings, crosstab_decision: ctr ? ctr.value : null, header_confirmed: true};
+    $('#rv_msg').innerHTML = spin('Building analytics database and activating dataset...');
+    try {
+      const r = await api(`/data-sources/${id}/activate`, {body});
+      S.review = null; S.me = await api('/auth/me'); S.catalog = await api('/catalog');
+      $('#rv_msg').innerHTML = `<div class="okmsg">Ready. ${r.workspace.metrics.length} measures are now available.</div>`;
+      setTimeout(VIEWS.data, 700);
+    } catch (e) {
+      $('#rv_msg').innerHTML = errBox(e);
+      goBtn.disabled = false; if (cancelBtn) cancelBtn.disabled = false;
+    }
+  };
+}
+
+/* ------------------------------------------------------------ governance */
+VIEWS.governance = async () => {
+  page(head('Governance and Settings', 'People and roles, approved metric definitions, access rules, audit history, data quality, reports and provider status.') + spin());
+  const sig = S._viewAbort ? S._viewAbort.signal : undefined;
+  try {
+    const [rep, prov, quality, prefs] = await Promise.all([api('/reports', {signal: sig}), api('/settings/providers', {signal: sig}), api('/quality', {signal: sig}), api('/preferences', {signal: sig})]);
+    if (S.view !== 'governance') return;
+    const members = can('users:manage') ? await api('/members', {signal: sig}) : [], metrics = (S.catalog.metrics || []);
+    const audit = can('audit:read') ? await api('/audit-events?limit=60', {signal: sig}) : null, policy = can('policy:edit') ? await api('/policy', {signal: sig}) : null;
+    if (S.view !== 'governance') return;
+    page(head('Governance and Settings', 'People and roles, approved metric definitions, access rules, audit history, data quality, reports and provider status.') +
+    `<div class="grid two">
+      <div class="card"><h2>Conversation Preferences</h2><p class="small">Saved to your membership in this workspace and applied to future analytics answers.</p><div class="row"><label for="pref_style" style="margin:0">Answer style</label><select id="pref_style"><option value="detailed" ${prefs.answer_style === 'detailed' ? 'selected' : ''}>Detailed</option><option value="concise" ${prefs.answer_style === 'concise' ? 'selected' : ''}>Concise (keeps material cautions)</option></select><button class="btn pri" id="pref_save" type="button">Save</button><span id="pref_msg"></span></div></div>
+      <div class="card"><h2>Providers</h2><div class="scroll"><table><tbody><tr><td>Language model</td><td>${prov.language_model.configured ? chip('connected: ' + prov.language_model.provider, 'ok') : chip('not configured', 'warn')}</td></tr><tr><td>Web research</td><td>${prov.web_research.configured ? chip('connected', 'ok') : chip('not configured', 'warn')}</td></tr><tr><td>Email alerts</td><td>${prov.email_alerts.configured ? chip('connected', 'ok') : chip('not configured')}</td></tr><tr><td>Database</td><td class="small">${esc(prov.database)}</td></tr></tbody></table></div><p class="small" style="margin-top:8px">${esc(prov.note)}</p>${can('policy:edit') ? '<button class="btn sm" id="tprov" type="button">Test connections</button> <span id="tpm"></span>' : ''}</div>
+    </div>
+    <div class="card">
+      <div class="row" style="margin-bottom:10px"><h2 style="margin:0">Reports</h2><span class="sp"></span>${can('reports:create') ? '<button class="btn pri" id="mkr" type="button">Generate a report</button>' : ''}</div>
+      <div id="rmsg"></div>
+      ${rep.length ? `<div class="scroll"><table><thead><tr><th>Title</th><th>Created</th><th>Download</th></tr></thead><tbody>${rep.map(r => `<tr><td><b>${esc(r.title)}</b></td><td class="small">${esc(when(r.created_at))}</td><td>${r.available === false ? `<div class="row">${chip('File unavailable (legacy)', 'warn')}${can('reports:create') ? '<button class="btn sm pri" data-regen="1">Regenerate new report</button>' : ''}</div>` : `<div class="row"><button class="btn sm" data-dl="${r.id}" data-f="html">HTML (print to PDF)</button>${can('export') ? `<button class="btn sm" data-dl="${r.id}" data-f="csv">CSV</button><button class="btn sm" data-dl="${r.id}" data-f="xlsx">XLSX</button>` : ''}</div>`}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">No reports generated yet.</div>'}
+    </div>
+    ${members.length || can('users:manage') ? `<div class="card"><h2>People and Roles</h2><div class="scroll"><table><thead><tr><th>Person</th><th>Role</th><th>Row access</th><th>Status</th></tr></thead><tbody>${members.map(m => `<tr><td><b>${esc(m.name)}</b><br><span class="small">${esc(m.email)}</span></td><td><select data-mr="${m.id}">${['owner', 'admin', 'analyst', 'viewer'].map(r => `<option ${r === m.role ? 'selected' : ''}>${r}</option>`).join('')}</select></td><td class="small">${m.row_scope_column ? esc(m.row_scope_column + ' = ' + m.row_scope_value) : 'all rows'}</td><td>${chip(m.status, m.status === 'active' ? 'ok' : '')}</td></tr>`).join('')}</tbody></table></div>
+    <div class="card-elevated" style="margin-top:14px"><h3>Add a person</h3><div class="row"><input id="ma_e" placeholder="Email" style="flex:1;min-width:160px"><input id="ma_n" placeholder="Name" style="flex:1;min-width:130px"><input id="ma_p" type="password" placeholder="Temporary password" style="flex:1;min-width:140px"><select id="ma_r"><option>viewer</option><option>analyst</option><option>admin</option></select><input id="ma_c" placeholder="Limit to column (optional)" style="flex:1;min-width:150px"><input id="ma_v" placeholder="Value (e.g. South)" style="flex:1;min-width:120px"><button class="btn pri" id="ma_go" type="button">Add</button></div><div id="ma_msg"></div></div></div>` : ''}
+    <div class="card"><h2>Approved Metric Definitions</h2><p class="small">Every answer, dashboard and report uses these governed definitions. Editing wording or synonyms raises the version.</p><div class="scroll"><table><thead><tr><th>Measure</th><th>Definition</th><th>Version</th><th>Also called</th><th></th></tr></thead><tbody>${metrics.map(m => `<tr><td><b>${esc(m.name)}</b>${m.sensitive ? ' ' + chip('sensitive', 'warn') : ''}</td><td class="small">${esc(m.description)}</td><td>${chip('v' + m.version, 'acc')}</td><td class="small">${esc((m.synonyms || []).slice(0, 5).join(', '))}</td><td>${can('metrics:edit') ? `<button class="btn sm" data-me="${esc(m.name)}">Edit</button>` : ''}</td></tr>`).join('')}</tbody></table></div>${Object.keys(S.catalog.conflicts || {}).length ? `<p class="small" style="margin-top:8px">Ambiguous terms (NEXORA always asks to clarify): ${esc(Object.keys(S.catalog.conflicts).join(', '))}</p>` : ''}</div>
+    ${policy ? `<div class="card"><h2>Access Rules by Role</h2><p class="small">Columns a role may never read. Personal columns are blocked for everyone.</p>${['admin', 'analyst', 'viewer'].map(r => `<label>${r} cannot read (comma-separated table.column)</label><input data-pol="${r}" style="width:100%" value="${esc(((policy.role_denied || {})[r] || []).join(', '))}">`).join('')}<div class="row" style="margin-top:12px"><button class="btn pri" id="pol_go" type="button">Save rules</button> <span id="pol_msg"></span></div><details><summary>All columns</summary><div class="small" style="overflow-wrap:anywhere">${esc((policy.all_columns || []).join(', '))}</div></details></div>` : ''}
+    <div class="card"><h2>Data Quality and Trust</h2>${(quality.datasets || []).map(d => `<div class="item"><b>${esc(d.dataset)}</b> ${chip('v' + d.version, 'acc')} · ${fmtNum(d.rows)} rows${(d.issues || []).length ? d.issues.map(i => `<div class="small ${i.severity === 'error' ? 'down' : ''}">${esc(i.message)}</div>`).join('') : '<div class="small up" style="margin-top:4px">No issues found at import.</div>'}${d.lineage ? `<div class="small" style="margin-top:4px;overflow-wrap:anywhere">Source: ${esc(d.lineage.source_file)} / ${esc(d.lineage.sheet)} · header row ${esc(d.lineage.header_row)} · imported ${esc(when(d.lineage.imported_at))}</div>${d.lineage.row_volume_change ? `<div class="small">Rows since prior active version: ${fmtNum(d.lineage.row_volume_change.previous_rows)} → ${fmtNum(d.lineage.row_volume_change.current_rows)} (${d.lineage.row_volume_change.percent === null ? 'change not measurable from zero rows' : (d.lineage.row_volume_change.percent * 100).toFixed(1) + '%'})</div>` : ''}` : ''}</div>`).join('') || '<div class="empty">No active datasets.</div>'}${quality.tables ? `<div class="scroll" style="margin-top:10px"><table><thead><tr><th>Table</th><th>Rows</th><th>Complete</th><th>Unique</th><th>Days behind</th><th>Score</th></tr></thead><tbody>${Object.entries(quality.tables).map(([n, t]) => `<tr><td><b>${esc(n)}</b></td><td class="n">${fmtNum(t.rows)}</td><td class="n">${(t.completeness * 100).toFixed(1)}%</td><td class="n">${(t.uniqueness * 100).toFixed(1)}%</td><td class="n">${t.freshness_days ?? '-'}</td><td class="n"><b>${t.score.toFixed(2)}</b></td></tr>`).join('')}</tbody></table></div>` : ''}</div>
+    ${audit ? `<div class="card"><h2>Audit Log</h2><p>${audit.chain.ok ? chip('chain intact: ' + audit.chain.rows + ' events', 'ok') : chip('chain broken at event ' + audit.chain.broken_at, 'bad')}</p><div class="scroll"><table><thead><tr><th>Time</th><th>User</th><th>Event</th><th>Detail</th></tr></thead><tbody>${audit.events.map(e => `<tr><td class="small">${esc(when(e.ts))}</td><td>${e.user_id ?? 'system'}</td><td>${chip(e.event)}</td><td class="small" style="overflow-wrap:anywhere">${esc(JSON.stringify(e.payload).slice(0, 140))}</td></tr>`).join('')}</tbody></table></div></div>` : ''}`);
+    $('#tprov') && ($('#tprov').onclick = async () => { $('#tpm').innerHTML = spin('Testing...'); try { const r = await api('/settings/providers/test', {body: {}}); $('#tpm').innerHTML = Object.entries(r).map(([k, v]) => `<div class="${v.ok ? 'okmsg' : 'err'}">${esc(k.replace('_', ' '))}: ${v.ok ? 'working' + (v.model ? ' (' + esc(v.model) + ')' : '') : esc(v.error)}</div>`).join(''); } catch (e) { $('#tpm').innerHTML = errBox(e); } });
+    $('#pref_save') && ($('#pref_save').onclick = async () => { try { await api('/preferences', {method: 'PUT', body: {answer_style: $('#pref_style').value}}); $('#pref_msg').innerHTML = chip('saved', 'ok'); } catch (e) { $('#pref_msg').innerHTML = errBox(e); } });
+    const runMakeReport = async () => {
+      const btn = $('#mkr'); if (btn) btn.disabled = true;
+      $('#rmsg').innerHTML = spin('Generating HTML, CSV, and XLSX reports and saving to cloud storage...');
+      try { await api('/reports', {body: {}}); VIEWS.governance(); }
+      catch (e) { $('#rmsg').innerHTML = errBox(e); if (btn) btn.disabled = false; }
+    };
+    $('#mkr') && ($('#mkr').onclick = runMakeReport);
+    document.querySelectorAll('[data-regen]').forEach(b => b.onclick = runMakeReport);
+    document.querySelectorAll('[data-dl]').forEach(b => b.onclick = () => {
+      $('#rmsg').innerHTML = '';
+      download(`/reports/${b.dataset.dl}/download?format=${b.dataset.f}`, `report_${b.dataset.dl}.${b.dataset.f}`)
+        .catch(e => { $('#rmsg').innerHTML = `<div class="err" role="alert">${esc(e.message || 'Could not download report file.')}</div>`; });
+    });
+    document.querySelectorAll('[data-mr]').forEach(s => s.onchange = async () => { try { await api('/members/' + s.dataset.mr, {method: 'PATCH', body: {role: s.value}}); } catch (e) { alert(e.message); VIEWS.governance(); } });
+    $('#ma_go') && ($('#ma_go').onclick = async () => { try { await api('/members', {body: {email: $('#ma_e').value, name: $('#ma_n').value, password: $('#ma_p').value, role: $('#ma_r').value, row_scope_column: $('#ma_c').value, row_scope_value: $('#ma_v').value}}); VIEWS.governance(); } catch (e) { $('#ma_msg').innerHTML = errBox(e); } });
+    document.querySelectorAll('[data-me]').forEach(b => b.onclick = async () => { const m = metrics.find(x => x.name === b.dataset.me); const d = prompt('Definition wording', m.description); if (d === null) return; const s = prompt('Other names people use (comma-separated)', (m.synonyms || []).join(', ')); if (s === null) return; await api('/metrics/' + m.name, {method: 'PUT', body: {description: d, synonyms: s.split(',')}}); S.catalog = await api('/catalog'); VIEWS.governance(); });
+    $('#pol_go') && ($('#pol_go').onclick = async () => { const rd = {}; document.querySelectorAll('[data-pol]').forEach(i => rd[i.dataset.pol] = i.value.split(',').map(x => x.trim()).filter(Boolean)); try { await api('/policy', {method: 'PUT', body: {role_denied: rd}}); $('#pol_msg').innerHTML = chip('saved', 'ok'); } catch (e) { $('#pol_msg').innerHTML = errBox(e); } });
+  } catch (e) { if (!e || e.name !== 'AbortError') page(head('Governance', '') + errBox(e)); }
+};
+
+boot().catch(() => authView());
+if (!S.token) authView();
+</script>
+</body>
+</html>
