@@ -3,7 +3,7 @@
 **NEXORA** is a multi-tenant, AI-powered enterprise analytics and decision-support platform that converts uploaded business spreadsheets (CSV and Excel) into governed, verifiable, evidence-backed business intelligence.
 
 - **Live Production Deployment:** https://nexora-iota-seven-96.vercel.app/
-- **Demonstration Video:** `[Add link to NEXORA_Final_Product_Demo.mp4 or hosted walkthrough]`
+- **Demonstration Video:** https://drive.google.com/file/d/1YJ1wxIpIkUCxyydtHMeTExhLYi_XtjfQ/view?usp=drive_link
 
 ---
 
